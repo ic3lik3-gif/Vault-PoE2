@@ -1,26 +1,30 @@
 import ctypes as c,ctypes.wintypes as w, numpy as np,mss,cv2 as cv
 u=c.windll.user32
 u.SetProcessDPIAware()
-def capture(cam):
-    h=u.GetForegroundWindow()
-    t=c.create_unicode_buffer(256)
-    u.GetWindowTextW(h,t,256)
-    if t.value!='Path of Exile 2' or u.IsIconic(h):return
-    rect=w.RECT()
-    u.GetClientRect(h,c.byref(rect))
-    pt=w.POINT()
-    u.ClientToScreen(h,c.byref(pt))
-    H=rect.bottom
-    if H<600:return
-    mouse=w.POINT()
-    u.GetCursorPos(c.byref(mouse))
-    over_grid=0<mouse.x-pt.x<H*.619 and H*.119<mouse.y-pt.y<H*.79
-    img=np.asarray(cam.grab(dict(left=pt.x,top=pt.y,width=min(rect.right,int(H*.66)),height=H)))[:,:,:3]
-    img=cv.resize(img,(950,1440))
-    if over_grid:
-        h=header(img)
-        if not h or (mouse.y-pt.y)*1440/H>h[0]+83 or not page_id(img[h[0]:,20:866]):return
-    return img
+
+g=c.windll.gdi32
+# Windows USER/GDI handles are pointer-sized.
+for func in (u.FindWindowW,u.GetForegroundWindow,u.GetDC,g.CreateCompatibleDC,g.CreateCompatibleBitmap,g.SelectObject):
+    func.restype=c.c_void_p
+def grab(hwnd):
+    h=c.c_void_p(hwnd)
+    rect=(c.c_long*4)()
+    u.GetClientRect(h,rect)
+    w,H=rect[2:]
+    if H<600 or w<1.4*H:return
+    dc=c.c_void_p(u.GetDC(h))
+    mem=c.c_void_p(g.CreateCompatibleDC(dc))
+    bitmap=c.c_void_p(g.CreateCompatibleBitmap(dc,w,H))
+    old=c.c_void_p(g.SelectObject(mem,bitmap))
+    try:
+        if not u.PrintWindow(h,mem,3):return
+        img=np.empty((H,w,4),np.uint8)
+        if g.GetBitmapBits(bitmap,img.nbytes,c.c_void_p(img.ctypes.data))==img.nbytes:return img
+    finally:
+        g.SelectObject(mem,old)
+        g.DeleteObject(bitmap)
+        g.DeleteDC(mem)
+        u.ReleaseDC(h,dc)
 from market import *
 layout=np.load(pathlib.Path(__file__).with_name('layout.npz'))
 glyphs=[layout[str(i)] for i in range(10)]
@@ -40,6 +44,60 @@ def header(im):
             if r-l<27:break
             x=56+(l+r)//2
             return y,im[y-34:y-4,max(0,x-(r-l)//2):x+(r-l)//2].copy()
+with np.load(pathlib.Path(__file__).with_name('inventory.npz')) as inv:
+    inventory_title=inv['title']
+    inventory_edge=inv['edge']
+
+def capture(cam):
+    hwnd=u.FindWindowW(None,'Path of Exile 2')
+    if not hwnd or u.IsIconic(c.c_void_p(hwnd)):return None
+    front=hwnd==u.GetForegroundWindow()
+    image=grab(hwnd)
+    if image is None or not image[::40,::40,:3].any():
+        if not front:return None
+        rect=w.RECT()
+        u.GetClientRect(c.c_void_p(hwnd),c.byref(rect))
+        pt=w.POINT()
+        u.ClientToScreen(c.c_void_p(hwnd),c.byref(pt))
+        if rect.bottom<600:return None
+        image=np.asarray(cam.grab(dict(left=pt.x,top=pt.y,width=rect.right,height=rect.bottom)))
+    height,width=image.shape[:2]
+    side=round(height*950/1440)
+    def panel(a):return cv.cvtColor(cv.resize(a,(950,1440)),cv.COLOR_BGRA2BGR)
+    left,right=panel(image[:,:side]),panel(image[:,-side:])
+    stash_open=match(cv.cvtColor(left[70:118,350:530],cv.COLOR_BGR2GRAY),layout['title'])>.82
+    if front:
+        mouse=w.POINT()
+        u.GetCursorPos(c.byref(mouse))
+        u.ScreenToClient(c.c_void_p(hwnd),c.byref(mouse))
+        x,y=mouse.x*1440/height,mouse.y*1440/height
+        if 0<x<890 and 171<y<1138:
+            h=header(left)
+            if not h or y>h[0]+83 or not page_id(left[h[0]:,20:866]):left=None
+        if width*1440/height-884<x<width*1440/height-8 and 760<y<1158:right=None
+    return left,right,stash_open,front
+
+def inventory_grid(right):
+    if right is None:return
+    if match(cv.cvtColor(right[65:119,400:620],cv.COLOR_BGR2GRAY),inventory_title)<.82:return
+    if match(cv.cvtColor(right[1130:1160,80:870],cv.COLOR_BGR2GRAY),inventory_edge)<.7:return
+    # The 12 by 5 backpack excludes equipped items and the gold counter.
+    return right[787:1139,84:928].copy()
+
+def read_inventory(scanner,grid):
+    canvas=np.zeros((450,950,3),np.uint8)
+    canvas[10:362,4:848]=grid
+    result=[]
+    for row in scanner.scan(canvas,0):
+        name,q,x,y,confidence,size=row
+        col=round((x-12)/70.34)
+        line=round((y-17)/70.34)
+        if not (0<=col<12 and 0<=line<5):continue
+        if abs(x-12-col*70.34)>5 or abs(y-17-line*70.34)>5:continue
+        if size!=70 or confidence<.83:row=('Unknown',q,x,y,confidence,size)
+        result.append(row)
+    return result
+
 def numbers(im,top):
     bw=(im.min(2)>155).astype('uint8')
     _,labels,stats,_=cv.connectedComponentsWithStats(bw)

@@ -3,7 +3,7 @@ import hashlib, os, re, subprocess, tempfile, shutil
 from pathlib import Path
 import requests
 
-VERSION = '1.1.1'
+VERSION = '1.2.0'
 REPO = 'ic3lik3-gif/Vault-PoE2'
 API = 'https://api.github.com/repos/' + REPO + '/releases'
 RELEASES = 'https://github.com/' + REPO + '/releases/latest'
