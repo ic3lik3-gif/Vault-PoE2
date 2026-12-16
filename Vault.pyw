@@ -1,3 +1,5 @@
+import updater, subprocess, webbrowser
+from PIL import ImageOps
 from vision import *
 import tkinter as tk
 from tkinter import ttk,simpledialog,messagebox
@@ -9,6 +11,9 @@ def stamp(ts):return datetime.fromtimestamp(ts).strftime('%d %b  %H:%M')
 def read(p):return json.loads(p.read_text(encoding='utf8')) if p.exists() else {}
 def run():
     global app
+    if '--check-release' in sys.argv:
+        updater.latest()
+        return
     if '--self-test' in sys.argv:
         window=tk.Tk()
         window.withdraw()
@@ -22,19 +27,28 @@ def run():
         c.windll.user32.MessageBoxW(0,'Vault is already running. Check the taskbar.','Vault',0)
         return
     app=tk.Tk()
-    app.title('Vault   •   Path of Exile 2   •   Sub-tabs')
-    app.geometry('1080x745')
-    app.minsize(975,650)
-    bg='#10161d';panel='#1b2633';gold='#efc58a';fg='#edf4f6';dim='#a1b6c8';green='#87dfc6'
+
+    app.title('Vault   /   Path of Exile 2')
+    app.geometry(f"{min(1200,app.winfo_screenwidth()-40)}x{min(855,app.winfo_screenheight()-90)}")
+    app.minsize(975,640)
+    app.tk.call('tk','scaling',1.33)
+    bg='#0b1014';panel='#121b21';gold='#ebc488';fg='#f0eee7';dim='#a2b3bc';green='#69dabe'
+    linecolor='#28353b'
     app.configure(bg=bg)
     app.option_add('*Font','{Segoe UI} 11')
+    here=pathlib.Path(__file__).parent
+    app.iconbitmap(str(here/'Vault.ico'))
     def frame(parent,color=bg,**kw):
         w=tk.Frame(parent,bg=color);w.pack(**kw);return w
-    def label(parent,text,color=fg,size=11,**kw):
-        w=tk.Label(parent,bg=parent['bg'],fg=color,text=text,font=('Segoe UI',size),anchor='w')
+    def label(parent,text,color=fg,size=11,face='Segoe UI',**kw):
+        w=tk.Label(parent,bg=parent['bg'],fg=color,text=text,font=(face,size),anchor='w',bd=0)
         w.pack(**kw);return w
-    def btn(parent,text,cmd):
-        w=tk.Button(parent,bg='#304258',fg=fg,activebackground='#405975',activeforeground='white',text=text,command=cmd,relief='flat',bd=0,padx=12,pady=6,cursor='hand2')
+    def btn(parent,text,cmd,primary=False):
+        idle='#ebc488' if primary else '#223038'
+        hover='#ffe0a6' if primary else '#334650'
+        w=tk.Button(parent,bg=idle,fg='#191712' if primary else fg,activebackground=hover,activeforeground='#161514' if primary else fg,text=text,command=cmd,relief='flat',bd=0,padx=15,pady=8,cursor='hand2',font=('Segoe UI Semibold',10),disabledforeground='#77878d')
+        w.bind('<Enter>',lambda e:w.config(bg=hover))
+        w.bind('<Leave>',lambda e:w.config(bg=idle))
         w.pack(side='right',padx=4);return w
     events=queue.Queue()
     state=dict(enabled=True,scanner=None,active=None,gen=0,busy=False)
@@ -69,14 +83,27 @@ def run():
                     done=sig
                 except Exception as e:
                     events.put(('error',state['gen'],str(e)));time.sleep(3)
-    head=frame(app,fill='x',padx=22,pady=16)
-    label(head,'VAULT',gold,21,side='left')
-    label(head,'   /   PoE 2',dim,13,side='left')
+
+    st=ttk.Style();st.theme_use('clam')
+    st.configure('TCombobox',fieldbackground=panel,background=panel,arrowcolor=gold,foreground=fg,bordercolor=linecolor,lightcolor=panel,darkcolor=panel,padding=7,insertcolor=fg)
+    st.map('TCombobox',fieldbackground=[('readonly',panel)],bordercolor=[('focus',gold)])
+    app.option_add('*TCombobox*Listbox.background',panel)
+    app.option_add('*TCombobox*Listbox.foreground',fg)
+    head=frame(app,fill='x',padx=23,pady=15)
+    logo=tk.Canvas(head,width=40,height=40,bg=bg,highlightthickness=0)
+    logo.pack(side='left')
+    for radius in (18,13):
+        logo.create_polygon(20,20-radius,20+radius,20,20,20+radius,20-radius,20,outline=gold,width=1,fill='')
+    logo.create_polygon(20,10,26,20,20,30,14,20,fill=gold)
+    label(head,'V A U L T',gold,19,'Georgia',side='left',padx=(10,18))
+    label(head,'PATH OF EXILE  2',dim,9,'Segoe UI Semibold',side='left')
     def pause():
         state['enabled']=not state['enabled']
-        toggle.config(text='Pause' if state['enabled'] else 'Resume')
+        toggle.config(text='Ⅱ   Pause' if state['enabled'] else '▶   Resume')
+        live.config(text='●   Watching' if state['enabled'] else '●   Paused',fg=green if state['enabled'] else gold)
         status.config(text='Watching PoE 2' if state['enabled'] else 'Capture paused')
-    toggle=btn(head,'Pause',pause)
+    toggle=btn(head,'Ⅱ   Pause',pause,True)
+    live=label(head,'●   Watching',green,10,'Segoe UI Semibold',side='right',padx=(16,18))
     def refresh():
         if state['busy']:return
         state['busy']=True
@@ -89,7 +116,6 @@ def run():
             except Exception as e:events.put(('error',gen,'Price refresh failed • '+str(e)[:90]))
             finally:state['busy']=False
         threading.Thread(target=worker,daemon=True).start()
-    btn(head,'Refresh prices',refresh)
     def openleague():
         name=league.get().strip()
         if not name or state['busy']:return
@@ -101,29 +127,93 @@ def run():
         render()
         status.config(text='Watching PoE 2  •  '+name)
         if time.time()-data.get('when',0)>1800:refresh()
+
     btn(head,'Open',openleague)
-    ttk.Combobox(head,textvariable=league,values=[default,'Standard'],width=26).pack(side='right',padx=6)
-    stats=frame(app,panel,fill='x',padx=22)
-    total=label(stats,'',gold,21,side='left',padx=16,pady=14)
-    summary=label(stats,'',fg,11,side='left',padx=15)
-    market=label(stats,'',dim,10,side='right',padx=18)
-    status=label(app,'Watching PoE 2',green,11,fill='x',padx=22,pady=9)
-    footer=frame(app,fill='x',side='bottom',padx=22,pady=14)
-    label(footer,'Hold a tab open for 2 seconds. Keep the cursor outside the grid and search clear. Only recognized stacks count.',dim,10,fill='x')
-    label(footer,'Estimates exclude gear and unsupported items. Double-click a stack to correct it until the next scan.',dim,10,fill='x')
-    body=frame(app,fill='both',expand=True,padx=22)
+    combo=ttk.Combobox(head,textvariable=league,values=[default,'Standard'],width=24,font=('Segoe UI',10))
+    combo.pack(side='right',padx=4)
+    combo.bind('<Return>',lambda e:openleague())
+    hero=tk.Canvas(app,bg=bg,height=195,highlightthickness=0)
+    hero.pack(fill='x',padx=25)
+    art=Image.open(here/'vault-art.png').convert('RGB')
+    state.update(amount='0.000',exchange='Waiting for prices',stats='',images={},sort='Total div',reverse=True)
+    def draw(*_):
+        w,h=hero.winfo_width(),hero.winfo_height()
+        if w<10:return
+        if getattr(hero,'last',None)!=(w,h):
+            hero.photo=ImageTk.PhotoImage(ImageOps.fit(art,(w,h),method=Image.Resampling.BILINEAR,centering=(.5,.47)))
+            hero.last=(w,h)
+        hero.delete('all')
+        hero.create_image(0,0,image=hero.photo,anchor='nw')
+        hero.create_rectangle(0,0,w-1,h-1,outline='#685338')
+        for x,s in [(1,1),(w-2,-1)]:
+            for y,t in [(1,1),(h-2,-1)]:
+                hero.create_line(x+22*s,y,x,y,x,y+22*t,fill=gold,width=2)
+        def txt(x,y,text,font,color):
+            return hero.create_text(x,y,text=text,font=font,fill=color,anchor='w')
+        txt(30,31,'E S T I M A T E D   S T A S H   V A L U E',('Segoe UI Semibold',9),gold)
+        n=txt(27,79,state['amount'],('Georgia',35),fg)
+        txt(hero.bbox(n)[2]+9,87,'Divine Orbs',('Georgia',15),gold)
+        txt(30,123,state['exchange'],('Segoe UI',12),fg)
+        hero.create_line(31,145,332,145,fill='#665236')
+        txt(30,168,state['stats'],('Segoe UI Semibold',10),'#c4d2d1')
+    hero.bind('<Configure>',draw)
+    bottom=frame(app,side='bottom',fill='x',padx=21,pady=12)
+    def update_task(asset=None):
+        updatebtn.config(state='disabled',text='Checking…' if asset is None else 'Downloading…')
+        def worker():
+            try:
+                if asset is None:events.put(('version',0,updater.latest()))
+                else:
+                    file=updater.download(asset,lambda n:events.put(('progress',0,n)))
+                    events.put(('install',0,file))
+            except Exception as e:
+                events.put(('update_error',0,str(e) if isinstance(e,RuntimeError) else 'GitHub could not be reached. Check the connection and try again.'))
+        threading.Thread(target=worker,daemon=True).start()
+    def update_result(kind,data):
+        if kind=='progress':
+            updatebtn.config(text=f'Downloading  {data}%');return
+        updatebtn.config(state='normal',text='Check for updates')
+        if kind=='version':
+            if not data:
+                messagebox.showinfo('Vault updates','You have the latest version of Vault ('+updater.VERSION+').')
+            elif messagebox.askyesno('Update Vault',f'Version {data[0]} is available on GitHub. Download and install it now?\n\nVault will restart. Your saved tabs will stay on this PC.'):
+                update_task(data[1])
+        elif kind=='install':
+            subprocess.Popen([str(data),'/SILENT','/NORESTART','/VAULTUPDATE=1'])
+            app.destroy()
+        elif messagebox.askyesno('Vault updates',data+'\n\nOpen the private GitHub release page?'):
+            webbrowser.open(updater.RELEASES)
+    updatebtn=btn(bottom,'Check for updates',update_task)
+    label(bottom,'v'+updater.VERSION,dim,10,side='right',padx=12)
+    status=label(bottom,'',dim,10,side='left',padx=4)
+    bar=frame(app,fill='x',padx=21,pady=13)
+    label(bar,'Stash tabs',fg,16,'Georgia',side='left',padx=(4,16))
+    btn(bar,'↻   Refresh prices',refresh)
+    market=label(bar,'',dim,10,side='right',padx=12)
+    body=frame(app,fill='both',expand=True,padx=25)
     sidebar=frame(body,panel,side='left',fill='y')
-    right=frame(body,side='right',fill='both',expand=True,padx=(14,0))
-    st=ttk.Style();st.theme_use('clam')
-    st.configure('Treeview',background=panel,fieldbackground=panel,foreground=fg,rowheight=35,borderwidth=0,font=('Segoe UI',11))
-    st.configure('Treeview.Heading',background='#29394b',foreground=dim,padding=6,relief='flat')
-    st.map('Treeview',background=[('selected','#265555')])
+    right=frame(body,panel,side='right',fill='both',expand=True,padx=(15,0))
+    st.configure('Treeview',background=panel,fieldbackground=panel,foreground=fg,rowheight=46,borderwidth=0,font=('Segoe UI',11),indent=5)
+    st.layout('Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
+    st.configure('Treeview.Heading',background='#1b282f',foreground=dim,padding=8,relief='flat',borderwidth=0,font=('Segoe UI Semibold',10))
+    st.map('Treeview',background=[('selected','#224341')],foreground=[('selected','#fff1d2')])
     st.map('Treeview.Heading',background=[('active','#334459')])
+    st.configure('Vertical.TScrollbar',background='#34444b',troughcolor=panel,bordercolor=panel,arrowcolor=dim,lightcolor=panel,darkcolor=panel,width=11)
+    st.layout('Vertical.TScrollbar',[('Vertical.Scrollbar.trough',{'sticky':'ns','children':[('Vertical.Scrollbar.thumb',{'expand':'1','sticky':'nswe'})]})])
+    st.map('Vertical.TScrollbar',background=[('active','#697f83'),('!active','#34444b')])
     def tree(parent,cols):
-        t=ttk.Treeview(parent,columns=[n for n,w in cols],show='headings',selectmode='browse')
-        for n,w in cols:t.heading(n,text=n,anchor='w');t.column(n,width=w,anchor='w')
-        bar=ttk.Scrollbar(parent,orient='vertical',command=t.yview)
-        t.configure(yscrollcommand=bar.set);bar.pack(side='right',fill='y');t.pack(fill='both',expand=True)
+        t=ttk.Treeview(parent,columns=[n for n,w in cols[1:]],show='tree headings',selectmode='browse',height=3)
+        for i,(n,w) in enumerate(cols):
+            col=n if i else '#0'
+            t.heading(col,text=n,anchor='center' if i else 'w')
+            t.column(col,width=w,minwidth=60,anchor='center' if i else 'w',stretch=not i)
+        scroll=ttk.Scrollbar(parent,orient='vertical',command=t.yview)
+        def scrollrange(first,last):
+            scroll.set(first,last)
+            if float(first)<=0 and float(last)>=1:scroll.pack_forget()
+            elif not scroll.winfo_manager():scroll.pack(side='right',fill='y',before=t)
+        t.configure(yscrollcommand=scrollrange);t.pack(fill='both',expand=True)
+        t.tag_configure('alt',background='#162128')
         return t
     def persist():
         save(cache(state['league']).with_suffix('.stash'),state['tabs'])
@@ -157,15 +247,15 @@ def run():
             if len(k)==14 and all(ch in '0123456789abcdef' for ch in k):
                 try:(root/(k+'.png')).unlink(missing_ok=True)
                 except OSError:status.config(text='Tabs cleared. Some saved images could not be removed. Capture paused.')
-    clearbar=frame(sidebar,panel,side='bottom',pady=(0,8))
+
+    clearbar=frame(sidebar,panel,side='bottom',pady=(0,12))
     clearbtn=btn(clearbar,'Forget all',forget_all)
-    clearbtn.configure(fg='#ffb7a4')
-    controls=frame(sidebar,panel,side='bottom',pady=8)
+    clearbtn.configure(fg='#f2a799')
+    controls=frame(sidebar,panel,side='bottom',pady=10)
     btn(controls,'Forget',forget);btn(controls,'Rename',rename)
-    nav=tree(sidebar,[('Tabs',135),('Div',85)])
-    line=frame(right,fill='x',pady=(0,8))
-    badge=label(line,'',side='left')
-    title=label(line,'',fg,11,side='left',padx=8)
+    nav=tree(sidebar,[('Tab',166),('Div',82)])
+    line=frame(right,panel,fill='x',padx=12,pady=12)
+    title=label(line,'',fg,13,'Segoe UI Semibold',side='left',padx=5)
     def review():
         k=state['active']
         if not k:return
@@ -180,33 +270,84 @@ def run():
         pic=Image.fromarray(im[:,:,::-1]);pic.thumbnail((780,app.winfo_screenheight()-110))
         win.pic=ImageTk.PhotoImage(pic);tk.Label(win,image=win.pic).pack()
     inspect=btn(line,'View scan',review)
-    rows=tree(right,[('Item',270),('Qty',75),('Div each',105),('Total div',105),('Match',85)])
+
+    query=tk.StringVar()
+    searchbox=tk.Entry(line,textvariable=query,width=19,bg='#0c1317',fg=fg,insertbackground=gold,highlightthickness=1,highlightbackground=linecolor,highlightcolor=gold,relief='flat',font=('Segoe UI',11))
+    searchbox.pack(side='right',ipady=6,padx=6)
+    label(line,'Search',dim,10,side='right',padx=3)
+    info=label(right,'',dim,10,side='bottom',fill='x',padx=16,pady=10)
+    columns=[('Item',260),('Qty',70),('Div each',105),('Total div',110),('Match',80)]
+    rows=tree(right,columns)
     rows.tag_configure('skip',foreground=gold)
+    empty=tk.Frame(right,bg=panel)
+    emptytitle=label(empty,'',gold,19,'Georgia',pady=8)
+    emptybody=label(empty,'',dim,11,pady=(4,16))
+    emptybody.config(justify='center')
+    def item_icon(n):
+        if n not in state['items']:return ''
+        url=state['items'][n][1]
+        images=state['images']
+        if url not in images:
+            try:
+                with Image.open(getpath(url)) as im:
+                    images[url]=ImageTk.PhotoImage(im.convert('RGBA').resize((34,34),Image.Resampling.LANCZOS))
+            except OSError:return ''
+        return images[url]
+    def order(n):
+        state['reverse']=not state['reverse'] if state['sort']==n else n!='Item'
+        state['sort']=n
+        select()
     def select(*_):
         if not nav.selection():return
         k=nav.selection()[0]
         if k not in state['tabs']:return
         state['active']=k;tab=state['tabs'][k];items=state['items']
-        badge.image=ImageTk.PhotoImage(Image.fromarray(decode(tab['badge'])[:,:,::-1]));badge.config(image=badge.image)
-        title.config(text=tab['name']+'   •   '+stamp(tab['when'])+'   •   '+str(len(tab['rows']))+' stacks')
+        title.config(text=tab['name'][:23]+'    ·    '+f"{value(tab['rows'],items):,.3f} div")
         inspect.config(state='normal' if (root/(k+'.png')).exists() else 'disabled')
         rows.delete(*rows.get_children())
-        for i,r in sorted(enumerate(tab['rows']),key=lambda z:-value([z[1]],items)):
+        for i,(n,w) in enumerate(columns):
+            rows.heading(n if i else '#0',text=n+(('  ↓' if state['reverse'] else '  ↑') if n==state['sort'] else ''),command=lambda col=n:order(col))
+        def sortkey(pair):
+            n,q,x,y,score,s=pair[1];p=items.get(n,[0])[0]
+            return {'Item':n.lower(),'Qty':q,'Div each':p,'Total div':p*q,'Match':score}[state['sort']]
+        results=[(i,r) for i,r in enumerate(tab['rows']) if query.get().strip().casefold() in r[0].casefold()]
+        for j,(i,r) in enumerate(sorted(results,key=sortkey,reverse=state['reverse'])):
             n,q,x,y,score,s=r
             price=items.get(n,[None])[0]
-            rows.insert('','end',iid=str(i),values=(n,q,f'{price:.6g}' if price else '—',f'{price*q:.5g}' if price else '—','Edited' if score<0 else f'{score:.0%}'),tags=() if price else ('skip',))
+            tags=(['alt'] if j%2 else [])+([] if price else ['skip'])
+            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(f'{q:,}',f'{price:.5g}' if price else '—',f'{price*q:.5g}' if price else '—','Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
+        info.config(text=f"{len(results)} stacks    •    Scanned {stamp(tab['when'])}    •    Double-click to correct a stack")
+        if results:empty.place_forget()
+        else:
+            emptytitle.config(text='No matching stacks' if query.get() else 'No stacks detected')
+            emptybody.config(text='Try another search.' if query.get() else 'Clear the in-game search and reopen this tab.')
+            empty.place(relx=.49,rely=.56,anchor='center')
     def render():
         tabs=state['tabs'];items=state['items']=state['scanner'].items if state['scanner'] else {}
         allrows=[r for t in tabs.values() for r in t['rows']]
         v=value(allrows,items);ex=items.get('Exalted Orb',[0])[0]
-        total.config(text=f'{v:,.3f} div')
-        summary.config(text=(f'≈ {v/ex:,.1f} ex    •    ' if ex else '')+f'{len(tabs)} tabs    •    {sum(r[0] in items for r in allrows)} priced stacks')
-        market.config(text=state['league']+'\npoe.ninja   '+(stamp(read(cache(state['league']))['when']) if items else 'offline'))
-        nav.delete(*nav.get_children());rows.delete(*rows.get_children());badge.config(image='');title.config(text='Waiting for a tab')
-        for k,t in tabs.items():nav.insert('','end',iid=k,values=(t['name'],f"{value(t['rows'],items):.3f}"))
+        priced=sum(r[0] in items for r in allrows)
+        state.update(amount=f'{v:,.3f}',exchange=f'≈  {v/ex:,.2f} Exalted Orbs' if ex else 'Exchange rate unavailable',stats=f"{len(tabs)} saved {'tab' if len(tabs)==1 else 'tabs'}     ·     {priced} priced stacks     ·     {len(allrows)-priced} unpriced")
+        draw()
+        market.config(text='poe.ninja    ·    '+(stamp(read(cache(state['league']))['when']) if items else 'Waiting for prices'))
+        nav.delete(*nav.get_children());rows.delete(*rows.get_children())
+        nav.images=[]
+        for i,(k,t) in enumerate(tabs.items()):
+            pic=Image.fromarray(decode(t['badge'])[:,:,::-1])
+            pic.thumbnail((76,24),Image.Resampling.LANCZOS)
+            nav.images.append(ImageTk.PhotoImage(pic))
+            nav.insert('','end',iid=k,text='  '+t['name'],image=nav.images[-1],values=(f"{value(t['rows'],items):.3f}",),tags=('alt',) if i%2 else ())
         clearbtn.configure(state='normal' if tabs else 'disabled')
-        if not tabs:inspect.config(state='disabled')
-        if tabs:nav.selection_set(state['active'] or next(iter(tabs)));select()
+        if tabs:
+            nav.selection_set(state['active'] or next(iter(tabs)));select()
+            nav.see(state['active'])
+        else:
+            inspect.config(state='disabled');title.config(text='Stash overview')
+            info.config(text='Vault only values recognized stacks. Equipment is excluded.')
+            emptytitle.config(text='Ready for your first scan')
+            emptybody.config(text='Open a stash tab in Path of Exile 2 and clear the search.\nMove the cursor off the grid and wait two seconds.')
+            empty.place(relx=.49,rely=.56,anchor='center')
+    query.trace_add('write',lambda *_:select())
     nav.bind('<<TreeviewSelect>>',select)
     def edit(e):
         idx=rows.identify_row(e.y)
@@ -222,6 +363,10 @@ def run():
         try:
             while not events.empty():
                 kind,gen,data=events.get()
+                if kind in ('version','progress','install','update_error'):
+                    update_result(kind,data)
+                    if kind=='install':return
+                    continue
                 if gen!=state['gen']:continue
                 if kind=='scan' and state['enabled']:
                     b,rr,im,y,page=data
