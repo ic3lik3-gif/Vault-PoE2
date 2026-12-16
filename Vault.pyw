@@ -77,8 +77,9 @@ def run():
                     if sig!=prev:
                         prev=sig
                         continue
+                    sig=(gen,id(sc),sig)
                     if done==sig:continue
-                    rows=sc.scan(im,y)
+                    rows=sc.scan(im,y,page)
                     events.put(('scan',gen,(b,rows,part.copy(),y,page)))
                     done=sig
                 except Exception as e:
@@ -124,9 +125,10 @@ def run():
         (root/'league.txt').write_text(name)
         data=read(cache(name))
         if data:state['scanner']=Scanner(data['items'])
+        if recover_idols(state['tabs'],state['scanner']):persist()
         render()
         status.config(text='Watching PoE 2  •  '+name)
-        if time.time()-data.get('when',0)>1800:refresh()
+        if time.time()-data.get('when',0)>1800 or not any(v[2]=='Idols' for v in data.get('items',{}).values()):refresh()
 
     btn(head,'Open',openleague)
     combo=ttk.Combobox(head,textvariable=league,values=[default,'Standard'],width=24,font=('Segoe UI',10))
@@ -323,7 +325,9 @@ def run():
             emptybody.config(text='Try another search.' if query.get() else 'Clear the in-game search and reopen this tab.')
             empty.place(relx=.49,rely=.56,anchor='center')
     def render():
-        tabs=state['tabs'];items=state['items']=state['scanner'].items if state['scanner'] else {}
+        tabs={k:t for k,t in state['tabs'].items() if usable(t['rows']) or any(r[4]<0 for r in t['rows'])}
+        if state['active'] not in tabs:state['active']=None
+        items=state['items']=state['scanner'].items if state['scanner'] else {}
         allrows=[r for t in tabs.values() for r in t['rows']]
         v=value(allrows,items);ex=items.get('Exalted Orb',[0])[0]
         priced=sum(r[0] in items for r in allrows)
@@ -378,7 +382,9 @@ def run():
                     persist();render()
                     status.config(text=f"Watching PoE 2   •   Updated {state['tabs'][k]['name']}   •   {len(rr)} detected stacks")
                 elif kind=='prices':
-                    state['scanner']=data;render();status.config(text='Exchange prices updated')
+                    state['scanner']=data
+                    if recover_idols(state['tabs'],data):persist()
+                    render();status.config(text='Exchange prices updated')
                 elif kind=='error':status.config(text=data)
         except Exception as e:status.config(text=str(e))
         app.after(300,poll)

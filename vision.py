@@ -87,7 +87,9 @@ class Scanner:
         if z.shape[2]==4:z=(z[:,:,:3]*(z[:,:,3:]/255)).astype('uint8')
         self.pics.append(z);self.names.append(name)
     self.bank=np.array([feature(a) for a in self.pics],np.float32)
- def scan(self,im,top):
+    self.idols=np.array([items[n][2]=='Idols' for n in self.names],dtype=bool)
+ def scan(self,im,top,page=''):
+    if not self.names or (page=='Rune/3' and not self.idols.any()):return []
     result=[]
     for x,y,q in numbers(im,top):
         opts=[]
@@ -99,6 +101,8 @@ class Scanner:
         feats=np.array([feature(im[b:b+s,a:a+s]) for s,a,b in opts])
         scores=cv.gemm(feats,self.bank.T,1,None,0)
         best=scores.max(axis=0)
+        if page=='Rune/3':best[~self.idols]=-1
+        elif page:best[self.idols]=-1
         j=best.argmax()
         confidence=float(best[j])
         s,a,b=opts[scores[:,j].argmax()]
@@ -168,7 +172,32 @@ def upgrade(tabs):
             else:t['name']+=' / '+page_label(page)
             changed=True
     return changed
+def usable(rows):
+    return any(r[0] and r[0]!='Unknown' and r[1]>0 for r in rows)
+
+def recover_idols(tabs,scanner):
+    # Reclassify unresolved items only, keeping the original quantities and scan time.
+    if not scanner or not any(v[2]=='Idols' for v in scanner.items.values()):return False
+    changed=False
+    for key,t in tabs.items():
+        if t.get('page')!='Rune/3' or not any(r[0]=='Unknown' for r in t['rows']):continue
+        path=root/(key+'.png')
+        if not path.is_file():continue
+        part=cv.imread(str(path))
+        if part is None or part.shape[:2]!=(846,846) or page_id(part)!='Rune/3':continue
+        y=t.get('top',165)
+        im=cv.copyMakeBorder(part,y,0,20,90,cv.BORDER_CONSTANT)
+        matches={(r[2],r[3]):r for r in scanner.scan(im,y,'Rune/3')}
+        for index,row in enumerate(t['rows']):
+            if row[0]!='Unknown' or row[4]<0:continue
+            hit=matches.get((row[2],row[3]))
+            if hit and hit[0]!='Unknown' and hit[1]==row[1]:
+                t['rows'][index]=list(hit)
+                changed=True
+    return changed
+
 def record(tabs,badge,rows,label=None,page=''):
+    if not usable(rows):return None
     if page is None:return None
     siblings={k:t for k,t in tabs.items() if similar(decode(t['badge']),badge)}
     if not page and any(t.get('page') for t in siblings.values()):return None
@@ -178,7 +207,7 @@ def record(tabs,badge,rows,label=None,page=''):
         if key is not None:tabs[key]['name']=page_label(page)
     if key is None:
         key=hashlib.sha256(badge.tobytes()+page.encode()).hexdigest()[:14]
-        tabs[key]={'badge':encode(badge),'name':label or (page_label(page) if page else 'Tab '+str(len(tabs)+1))}
+        tabs[key]={'badge':encode(badge),'name':label or (page_label(page) if page else next('Tab '+str(i) for i in range(len(tabs)+1,len(tabs)*2+2) if all(t['name']!='Tab '+str(i) for t in tabs.values())))}
     entry=tabs[key]
     entry.update(rows=rows,when=time.time(),page=page)
     return key

@@ -20,7 +20,7 @@ def save(p,d):
 def cache(league):return root/(hashlib.sha256(league.encode()).hexdigest()[:16]+'.json')
 def update(league):
     listing={}
-    for cat in 'Currency Essences Breach Ritual Delirium Expedition Abyss Fragments Runes SoulCores'.split():
+    for cat in 'Currency Essences Breach Ritual Delirium Expedition Abyss Fragments Runes SoulCores Idols'.split():
         try:
             r=requests.get('https://poe.ninja/poe2/api/economy/exchange/current/overview',params={'league':league,'type':cat},timeout=12)
             r.raise_for_status()
