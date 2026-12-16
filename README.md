@@ -1,0 +1,42 @@
+# Vault for Path of Exile 2
+
+A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
+
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.0.0-x64.exe)
+
+1. Close any running copy of Vault. Run **Vault-Setup-1.0.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
+3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
+4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
+
+## Reviewing the numbers
+
+- **View scan** shows the last scan. Green boxes indicate priced stacks and orange boxes indicate unpriced stacks. Check for items without boxes as well.
+- Double-click a row to correct a name or count until the next scan. Icon similarity does not measure quantity accuracy.
+- **Forget all** removes the selected league’s local snapshots and pauses capture. Click **Resume** to start again.
+- Prices refresh every 30 minutes while capture is enabled. The total reflects recognized stacks in saved snapshots, including tabs you have not revisited recently.
+
+## Compatibility and limitations
+
+Designed for Windows x64, the English PC interface and 2560 × 1440 borderless mode. Currency and Essence tabs have the most testing. Other resolutions, UI scales, other multi-page tabs, quad tabs, abbreviated counts and overlays can cause missed or incorrect results. Gear and items without visible numeric stacks are excluded. Keep tab labels and colors distinct to avoid merging snapshots.
+
+Vault only scans while Path of Exile 2 is in front. It cannot see unopened tabs. It sends no game input and requires no account credentials.
+
+## Local data
+
+Vault saves the latest cropped grid and tab label, item counts, settings, prices and icons under `%LOCALAPPDATA%\VaultPoE2\data`. Requests to poe.ninja include the selected league, exchange categories and icon URLs. Vault does not upload stash captures or holdings. Uninstall through Windows Settings. Local data stays on disk until removed. Earlier portable builds use a separate data folder.
+
+## Building on Windows
+
+Use 64-bit Python 3.12 with Tk, PowerShell and Inno Setup 6.7.3. From the repository directory, run the following in a virtual environment.
+
+```powershell
+python -m pip install -r requirements.txt pyinstaller==6.22.3
+.\build.ps1 -Compiler "C:\Program Files (x86)\Inno Setup 6\ISCC.exe"
+```
+
+The build runs a packaged self-test before writing the installer to `artifacts`. For development, run `python Vault.pyw`.
+
+## Credits
+
+Dedicated slot coordinates are adapted from [PoE Wealth v1.3.10](https://github.com/dwea0935/PoE-Wealth/tree/v1.3.10/crates/poe-backend/src/poe2_screenshot) by Dwea under the [MIT license](PoE-Wealth-LICENSE.txt). Recognition templates are small grayscale UI samples and digit masks. Path of Exile 2 and its artwork belong to Grinding Gear Games. This independent project is unaffiliated with Grinding Gear Games or poe.ninja.

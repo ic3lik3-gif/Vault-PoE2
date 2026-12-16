@@ -1,0 +1,12 @@
+/data/
+/artifacts/
+/build/
+/dist/
+*.spec
+*.stash
+*.png
+*.webp
+*.log
+__pycache__/
+.venv/
+.env
