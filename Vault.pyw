@@ -225,13 +225,16 @@ def run():
     overlay.overrideredirect(True)
     overlay.attributes('-topmost',True)
     overlay.attributes('-alpha',.94)
-    overlay.geometry('174x67+%d+%d'%(max(0,min(prefs.get('x',22),app.winfo_screenwidth()-174)),max(0,min(prefs.get('y',140),app.winfo_screenheight()-67))))
+    overlay.geometry('200x93+%d+%d'%(max(0,min(prefs.get('x',22),app.winfo_screenwidth()-200)),max(0,min(prefs.get('y',140),app.winfo_screenheight()-93))))
     tile=tk.Canvas(overlay,bg=bg,highlightthickness=1,highlightbackground='#9c7d4e',cursor='fleur')
     tile.pack(fill='both',expand=True)
-    tile.create_rectangle(0,0,4,68,fill=gold,outline='')
+    tile.create_rectangle(0,0,4,94,fill=gold,outline='')
     tile.create_text(15,15,text='VAULT',font=('Segoe UI Semibold',9),anchor='w',fill=gold)
-    mini_clock=tile.create_text(160,15,anchor='e',font=('Segoe UI',9),fill=dim)
+    mini_clock=tile.create_text(185,15,anchor='e',font=('Segoe UI',9),fill=dim)
     mini_rate=tile.create_text(14,43,anchor='w',font=('Segoe UI Semibold',16),fill=green)
+    tile.create_line(15,62,185,62,fill=linecolor)
+    tile.create_text(15,77,text='Loot',font=('Segoe UI Semibold',10),anchor='w',fill=dim)
+    mini_total=tile.create_text(185,77,anchor='e',font=('Segoe UI Semibold',11),fill=gold)
     def drag_start(e):state['drag']=(e.x,e.y)
     def drag(e):
         x,y=state['drag']
@@ -253,37 +256,14 @@ def run():
     if prefs.get('visible',True):
         prefs['visible']=False
         app.after(300,toggle_mini)
-    detail=None
-    def show_pack():
-        nonlocal detail
-        if detail and detail.winfo_exists():detail.lift();return
-        detail=tk.Toplevel(app);detail.title('Inventory and session loot')
-        detail.configure(bg=bg);detail.geometry('820x540')
-        detail.heading=label(detail,'',gold,14,'Georgia',fill='x',padx=16,pady=15)
-        label(detail,'Only visible stack increases count. Deposits do not reduce loot. Trades can affect estimates.',dim,10,side='bottom',pady=12)
-        detail.table=tree(detail,[('Item',270),('In bag',90),('Bag div',110),('Gained',100),('Loot div',115)])
-        detail.last=None
-        populate()
-    def populate():
-        if not detail or not detail.winfo_exists():return
-        items=state['items']
-        key=(session.observed,id(items))
-        if key==detail.last:return
-        detail.last=key
-        table=detail.table
-        table.delete(*table.get_children())
-        detail.heading.config(text=(f"Inventory    ·    {stamp(session.observed)}    ·    {session.unknown} unpriced stacks" if session.observed else 'Open your inventory to start tracking'))
-        names=session.current.keys() | session.gained.keys()
-        for n in sorted(names,key=lambda n:(-session.earned[n],n)):
-            q=session.current[n]
-            table.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(q*items.get(n,[0])[0]),de(session.gained[n],0),compact(session.earned[n])))
     def reset():
-        if session.observed and not messagebox.askyesno('Reset session','Clear the loot counter and start from your next inventory scan?'):return
+        if session.observed and not messagebox.askyesno('Reset session','Clear session loot, inventory changes and the checkpoint? Tracking starts again on your next scan.'):return
         session.__init__()
         state['run_id']=state.get('run_id',0)+1
+        populate(True)
         status.config(text='Session reset. Open inventory to set the baseline.')
     btn(meter,'Reset session',reset)
-    btn(meter,'Inventory',show_pack)
+
     rate=label(meter,'',green,13,'Segoe UI Semibold',side='left',padx=14,pady=8)
     metrics=label(meter,'',fg,10,side='left',padx=5)
     def tick():
@@ -292,18 +272,20 @@ def run():
         text=de(session.rate(),2)+' div/h' if session.observed and seconds else '— div/h'
         rate.config(text=text)
         tile.itemconfig(mini_rate,text=text,font=('Segoe UI Semibold',16 if len(text)<13 else 12))
+        tile.itemconfig(mini_total,text=de(session.total())+' div')
         tile.itemconfig(mini_clock,text=clock if session.started is not None else ('Paused' if session.observed else 'Waiting'))
         amount=sum(q*state['items'].get(n,[0])[0] for n,q in session.current.items())
         metrics.config(text=(f'{clock}     •     Loot  {de(session.total())} div     •     Bag  {de(amount)} div' if session.observed else 'Open inventory for two seconds to start tracking'))
         populate()
         app.after(1000,tick)
     bar=frame(app,fill='x',padx=21,pady=9)
-    label(bar,'Stash tabs',fg,16,'Georgia',side='left',padx=(4,16))
+
     btn(bar,'↻   Refresh prices',refresh)
     market=label(bar,'',dim,10,side='right',padx=12)
     body=frame(app,fill='both',expand=True,padx=25)
-    sidebar=frame(body,panel,side='left',fill='y')
-    right=frame(body,panel,side='right',fill='both',expand=True,padx=(15,0))
+    stash=frame(body,bg,fill='both',expand=True)
+    sidebar=frame(stash,panel,side='left',fill='y')
+    right=frame(stash,panel,side='right',fill='both',expand=True,padx=(15,0))
     st.configure('Treeview',background=panel,fieldbackground=panel,foreground=fg,rowheight=46,borderwidth=0,font=('Segoe UI',11),indent=5)
     st.layout('Treeview',[('Treeview.treearea',{'sticky':'nswe'})])
     st.configure('Treeview.Heading',background='#1b282f',foreground=dim,padding=8,relief='flat',borderwidth=0,font=('Segoe UI Semibold',10))
@@ -326,6 +308,98 @@ def run():
         t.configure(yscrollcommand=scrollrange);t.pack(fill='both',expand=True)
         t.tag_configure('alt',background='#162128')
         return t
+    pages_ui={'Stash':stash,'Inventory':tk.Frame(body,bg=panel),'Changes':tk.Frame(body,bg=panel)}
+    tabbuttons={}
+    state['page']='Stash'
+    def switch(name):
+        for key,widget in pages_ui.items():
+            widget.pack_forget()
+            tabbuttons[key].configure(bg='#31403f' if key==name else bg,fg=gold if key==name else dim)
+        state['page']=name
+        pages_ui[name].pack(fill='both',expand=True)
+        populate(True)
+    for name in pages_ui:
+        b=tk.Button(bar,text=name,font=('Segoe UI Semibold',11),bd=0,relief='flat',cursor='hand2',padx=17,pady=7,activebackground='#334650',activeforeground=gold,command=lambda n=name:switch(n))
+        b.pack(side='left',padx=4)
+        tabbuttons[name]=b
+    bag=pages_ui['Inventory']
+    changes=pages_ui['Changes']
+    bagbar=frame(bag,panel,fill='x',padx=14,pady=11)
+    bagtitle=label(bagbar,'Inventory',gold,14,'Georgia',side='left')
+    bagsearch=tk.StringVar()
+    tk.Entry(bagbar,textvariable=bagsearch,width=20,bg=bg,fg=fg,insertbackground=gold,relief='flat').pack(side='right',ipady=6,padx=6)
+    label(bagbar,'Search',dim,10,side='right',padx=6)
+    baginfo=label(bag,'',dim,10,side='bottom',fill='x',padx=16,pady=9)
+    bagtable=tree(bag,[('Item',285),('In bag',100),('Div each',117),('Bag div',110),('Gained',100),('Loot div',115)])
+    changesbar=frame(changes,panel,fill='x',padx=10,pady=10)
+    modes={'Since last removal':'auto','Last removal':'last','Whole session':'session','Since checkpoint':'manual'}
+    period=tk.StringVar(value=next(iter(modes)))
+    modebox=ttk.Combobox(changesbar,textvariable=period,values=list(modes),state='readonly',width=22,font=('Segoe UI',10))
+    modebox.pack(side='left',padx=(4,12))
+    summary=label(changesbar,'',gold,11,'Segoe UI Semibold',side='left')
+    def checkpoint():
+        if session.changes.base is None or session.unknown:return
+        session.changes.mark('manual',session.observed)
+        period.set('Since checkpoint')
+        populate(True)
+        status.config(text='Checkpoint saved from the last inventory scan. Session totals are unchanged.')
+    markbtn=btn(changesbar,'Set checkpoint',checkpoint)
+    changeinfo=label(changes,'',dim,10,side='bottom',fill='x',padx=16,pady=9)
+    changeslist=tree(changes,[('Item',260),('Before',90),('Added',92),('Removed',102),('After',90),('Net qty',95),('Net div',115)])
+    changeslist.tag_configure('gain',foreground=green)
+    changeslist.tag_configure('loss',foreground='#ffab91')
+    for t in (changeslist,bagtable):
+        t.message=tk.Label(t,bg=panel,fg=gold,font=('Georgia',14),justify='center')
+    def placeholder(t,msg):
+        if t.get_children():t.message.place_forget()
+        else:
+            t.message.configure(text=msg)
+            t.message.place(relx=.5,rely=.58,anchor='center')
+    def signed(n,quantity=False):
+        return ('+' if n>0 else '')+(de(n,0) if quantity else compact(n))
+    def populate(force=False):
+        page=state['page']
+        if page=='Stash':return
+        items=state['items']
+        key=(page,session.observed,session.changes.revision,id(items),period.get(),bagsearch.get())
+        if not force and key==state.get('detail_key'):return
+        state['detail_key']=key
+        def price(n):return items.get(n,[0])[0]
+        if page=='Inventory':
+            bagtable.delete(*bagtable.get_children())
+            current=session.current
+            v=sum(price(n)*q for n,q in current.items())
+            bagtitle.config(text='Inventory    ·    '+de(v)+' div')
+            names=current.keys() | session.gained.keys()
+            names=[n for n in names if bagsearch.get().casefold().strip() in n.casefold()]
+            for j,n in enumerate(sorted(names,key=lambda n:(-current[n]*price(n),-session.earned[n],n))):
+                q=current[n]
+                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
+            placeholder(bagtable,'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
+            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Gained and loot cover the full session.' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
+            return
+        markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')
+        mode=modes[period.get()]
+        when,diff=session.changes.report(mode)
+        changeslist.delete(*changeslist.get_children())
+        net=sum((a-r)*price(n) for n,(_,a,r,_) in diff.items())
+        plus=sum(a for _,a,_,_ in diff.values())
+        minus=sum(r for _,_,r,_ in diff.values())
+        summary.config(text=f'+{de(plus,0)} added     −{de(minus,0)} removed     {signed(net)} div net')
+        for n in sorted(diff,key=lambda n:(-abs(diff[n][1]-diff[n][2])*price(n),n)):
+            before,a,r,after=diff[n]
+            delta=a-r
+            changeslist.insert('','end',text='  '+n,image=item_icon(n),values=(de(before,0),signed(a,True),signed(-r,True),de(after,0),signed(delta,True),signed(delta*price(n)) if price(n) else '—'),tags=('gain',) if delta>0 else ('loss',) if delta<0 else ())
+        msg='No changes yet'
+        if not session.observed:msg='Open your inventory for two seconds to start.'
+        elif mode=='last':msg='No removal detected yet'
+        elif mode=='auto' and session.changes.last_removal:msg='No changes since removal. Select Last removal to see what left.'
+        placeholder(changeslist,msg)
+        origin=('Removal at ' if mode=='last' else 'From ')+stamp(when) if when else 'Waiting for a scan'
+        if mode=='auto' and not session.changes.last_removal:origin='From first scan  '+stamp(when) if when else origin
+        changeinfo.config(text=origin+('    •    Partial scan skipped. Clear the grid and rescan.' if session.unknown else '    •    Inventory quantities at current prices. Deposits count as removals.'))
+    bagsearch.trace_add('write',lambda *_:populate())
+    modebox.bind('<<ComboboxSelected>>',lambda _:populate(True))
     def persist():
         save(cache(state['league']).with_suffix('.stash'),state['tabs'])
     def rename():
@@ -506,6 +580,7 @@ def run():
                 elif kind=='error':status.config(text=data)
         except Exception as e:status.config(text=str(e))
         app.after(300,poll)
+    switch('Stash')
     openleague();poll();tick()
     threading.Thread(target=watch,daemon=True).start()
     def periodic():

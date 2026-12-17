@@ -9,6 +9,49 @@ def compact(number):
     places=next((i for i in range(3,10) if round(number,i)!=0),9)
     return de(number,places).rstrip('0').rstrip(',')
 
+class Changes:
+    """Track recognized bag movements separately from the loot estimate."""
+    def __init__(self):
+        self.base=None
+        self.added=Counter()
+        self.removed=Counter()
+        self.points={}
+        self.last_removal=None
+        self.revision=0
+
+    def mark(self,mode,when):
+        if self.base is None:return
+        self.points[mode]=(when,self.base.copy(),self.added.copy(),self.removed.copy())
+        self.revision+=1
+
+    def observe(self,now,when):
+        self.revision+=1
+        if self.base is None:
+            self.base=now.copy()
+            for mode in ('session','auto','manual'):self.mark(mode,when)
+            return
+        plus=now-self.base
+        minus=self.base-now
+        self.added.update(plus)
+        self.removed.update(minus)
+        before=self.base
+        self.base=now.copy()
+        if minus:
+            self.last_removal=(when,before,now.copy(),plus,minus)
+            self.mark('auto',when)
+
+    def report(self,mode):
+        if mode=='last':
+            if self.last_removal is None:return None,{}
+            stamp,before,after,plus,minus=self.last_removal
+        else:
+            if mode not in self.points:return None,{}
+            stamp,before,adds,removes=self.points[mode]
+            after=self.base
+            plus=self.added-adds
+            minus=self.removed-removes
+        return stamp,{n:(before[n],plus[n],minus[n],after[n]) for n in plus.keys() | minus.keys()}
+
 class Session:
     def __init__(self):
         self.started=None
@@ -20,6 +63,7 @@ class Session:
         self.in_stash=False
         self.observed=None
         self.unknown=0
+        self.changes=Changes()
 
     def suspend(self):
         if self.started is not None:
@@ -38,6 +82,7 @@ class Session:
             else:self.unknown+=1
         self.observed=time.time()
         self.current=now
+        if not self.unknown:self.changes.observe(now,self.observed)
         if self.started is None:self.started=time.monotonic()
         if self.last is not None and not (stash and self.in_stash):
             for n,q in (now-self.last).items():
