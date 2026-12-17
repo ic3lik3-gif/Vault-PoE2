@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.1-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.2-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.6.1-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.6.2-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -14,6 +14,8 @@ A Windows stash tracker that reads visible stack counts from the game window and
 Click **Check for updates** beside the version number. For this private repository, sign in with GitHub CLI or Git Credential Manager using an account with repository access. Vault checks the latest stable GitHub release. When you accept an update, Vault verifies the installer size and SHA-256 against the GitHub asset metadata, installs it in place and reopens. If GitHub access fails, the button offers to open the release page in your browser. The installer remains unsigned.
 
 Use **Exalted** or **Chaos** next to the converted total to choose the secondary stash currency. Vault remembers your choice. The primary total stays in Divine Orbs. The session strip charts cumulative earnings when there is room.
+
+Choose **All tabs** above the stash list to combine item quantities and values across all saved tabs and sub-tabs for the current league. Search shows a filtered subtotal. Double-click an item for its locations, then double-click a location to open that tab. Unknown stacks stay in their individual snapshots.
 
 Use **Search** to filter the selected tab, and click a column heading to change the sort order.
 

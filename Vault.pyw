@@ -1,3 +1,4 @@
+from stash_summary import summarize
 from insights import Insights
 import maps, preferences, shortcuts
 from collections import Counter
@@ -782,11 +783,20 @@ def run():
     clearbar=frame(sidebar,panel,side='bottom',pady=10)
     clearbtn=btn(clearbar,'Forget all',forget_all)
     clearbtn.configure(fg='#f2a799')
-    for button in (clearbtn,btn(clearbar,'Forget',forget),btn(clearbar,'Rename',rename)):
+    forget_button=btn(clearbar,'Forget',forget)
+    rename_button=btn(clearbar,'Rename',rename)
+    for button in (clearbtn,forget_button,rename_button):
         button.configure(padx=8,font=('Segoe UI Semibold',9))
     sidehead=frame(sidebar,panel,fill='x',padx=14,pady=10)
-    label(sidehead,'Stash tabs',fg,12,'Segoe UI Semibold',side='left',pady=7)
-    tabcount=label(sidehead,'',dim,10,'Segoe UI Semibold',side='right',pady=8)
+    def show_all():
+        if not state.get('summary'):return
+        state['active']=None
+        state['combined']=True
+        nav.selection_remove(*nav.selection())
+        select()
+    all_button=tk.Button(sidehead,command=show_all,font=('Segoe UI Semibold',11),cursor='hand2',
+        bd=0,relief='flat',pady=7,activebackground='#34534e',activeforeground=gold,disabledforeground=dim)
+    all_button.pack(fill='x')
     nav=tree(sidebar,[('Tab',180),('Div',78)])
     line=frame(right,panel,fill='x',padx=12,pady=10)
     title=label(line,'',fg,12,'Segoe UI Semibold',side='left',padx=5)
@@ -833,10 +843,22 @@ def run():
         state['sort']=n
         select()
     def select(*_):
-        if not nav.selection():return
-        k=nav.selection()[0]
-        if k not in state['tabs']:return
-        state['active']=k;tab=state['tabs'][k];items=state['items']
+        if nav.selection():
+            k=nav.selection()[0]
+            if k not in state['tabs']:return
+            state.update(active=k,combined=False)
+            tab=state['tabs'][k]
+        elif state.get('combined') and state.get('summary'):
+            k=None
+            tab=state['summary']
+        else:return
+        combined=k is None
+        items=state['items']
+        all_button.config(bg='#224341' if combined else '#233038',fg=gold if combined else fg)
+        for button in (rename_button,forget_button):
+            button.config(state='disabled' if combined else 'normal')
+        if combined and state['sort']=='Match':state['sort']='Total div';state['reverse']=True
+        if not combined and state['sort']=='Tabs':state['sort']='Total div';state['reverse']=True
         key=(k,tab['when'],repr(tab['rows']),id(items),query.get(),state['sort'],state['reverse'],tab['name'])
         last=state.get('table_key')
         if key==last and rows.get_children():return
@@ -844,23 +866,31 @@ def run():
         scroll=rows.yview()[0] if preserve else 0
         selected=rows.selection() if preserve else ()
         state['table_key']=key
-        title.config(text=tab['name'][:23]+'    ·    '+de(value(tab['rows'],items))+' div')
-        inspect.config(state='normal' if (root/(k+'.png')).exists() else 'disabled')
+        title.config(text=tab['name'][:23]+'    ·    '+(de(state['divines'],2) if combined else de(value(tab['rows'],items)))+' div')
+        if combined:inspect.pack_forget()
+        else:
+            if not inspect.winfo_manager():inspect.pack(side='right',padx=4,before=searchbox)
+            inspect.config(state='normal' if (root/(k+'.png')).exists() else 'disabled')
         rows.delete(*rows.get_children())
         for i,(n,w) in enumerate(columns):
-            rows.heading(n if i else '#0',text=n+(('  ↓' if state['reverse'] else '  ↑') if n==state['sort'] else ''),command=lambda col=n:order(col))
+            heading='Tabs' if combined and n=='Match' else n
+            rows.heading(n if i else '#0',text=heading+(('  ↓' if state['reverse'] else '  ↑') if heading==state['sort'] else ''),command=lambda col=heading:order(col))
         def sortkey(pair):
             n,q,x,y,score,s=pair[1];p=items.get(n,[0])[0]
-            return {'Item':n.lower(),'Qty':q,'Div each':p,'Total div':p*q,'Match':score}[state['sort']]
+            return {'Item':n.lower(),'Qty':q,'Div each':p,'Total div':p*q,'Match':score,'Tabs':score}[state['sort']]
         results=[(i,r) for i,r in enumerate(tab['rows']) if query.get().strip().casefold() in r[0].casefold()]
         for j,(i,r) in enumerate(sorted(results,key=sortkey,reverse=state['reverse'])):
             n,q,x,y,score,s=r
             price=items.get(n,[None])[0]
             tags=(['alt'] if j%2 else [])+([] if price else ['skip'])
-            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',compact(price*q) if price else '—','Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
+            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',compact(price*q) if price else '—',de(score,0) if combined else 'Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
         rows.yview_moveto(scroll)
         if selected and rows.exists(selected[0]):rows.selection_set(selected)
-        info.config(text=f"{len(results)} stacks    •    Scanned {stamp(tab['when'])}    •    Double-click to correct a stack")
+        if combined:
+            subtotal=value([r for _,r in results],items)
+            skipped=f"    ·    {tab['unknown']} unknown stacks excluded" if tab['unknown'] else ''
+            info.config(text=f"{len(results)} items    ·    {de(subtotal,2)} div shown{skipped}    ·    Double-click for locations")
+        else:info.config(text=f"{len(results)} stacks    •    Scanned {stamp(tab['when'])}    •    Double-click to correct a stack")
         if results:empty.place_forget()
         else:
             emptytitle.config(text='No matching stacks' if query.get() else 'No stacks detected')
@@ -889,14 +919,20 @@ def run():
             opts=dict(text='  '+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),tags=('alt',) if i%2 else ())
             if nav.exists(k):nav.item(k,**opts)
             else:nav.insert('','end',iid=k,**opts)
-        tabcount.config(text=str(len(tabs))+' saved')
+        state['summary']=summarize(tabs) if tabs else None
+        all_button.configure(text=f'All tabs ({len(tabs)})    ·    {de(v,2)} div',state='normal' if tabs else 'disabled')
         clearbtn.configure(state='normal' if tabs else 'disabled')
-        if tabs:
+        if tabs and state.get('combined'):
+            show_all()
+        elif tabs:
             selected=state['active'] or next(iter(tabs))
             if nav.selection()!=(selected,):nav.selection_set(selected)
             select()
             nav.see(state['active'])
         else:
+            state.update(combined=False,table_key=None)
+            all_button.configure(bg='#233038',fg=fg)
+            for button in (rename_button,forget_button):button.config(state='disabled')
             inspect.config(state='disabled');title.config(text='Stash overview')
             info.config(text='Vault only values recognized stacks. Equipment is excluded.')
             emptytitle.config(text='Ready for your first scan')
@@ -912,6 +948,25 @@ def run():
     def edit(e):
         idx=rows.identify_row(e.y)
         if not idx:return
+        if state.get('combined'):
+            name=state['summary']['rows'][int(idx)][0]
+            locations=state['summary']['sources'][name]
+            win=insights.window('Item locations',510,370)
+            label(win,name,fg,12,'Segoe UI Semibold',fill='x',padx=20,pady=(0,12))
+            label(win,'Double-click a tab to view its stacks.',dim,10,side='bottom',fill='x',padx=18,pady=12)
+            table=tree(frame(win,panel,fill='both',expand=True,padx=18),[('Tab',220),('Qty',90),('Total div',115)])
+            price=state['items'].get(name,[0])[0]
+            for key,qty in sorted(locations.items(),key=lambda x:-x[1]):
+                table.insert('','end',iid=key,text='  '+state['tabs'][key]['name'],image=nav.images[key],values=(de(qty,0),compact(qty*price) if price else '—'))
+            def jump(event):
+                key=table.identify_row(event.y)
+                if key and nav.exists(key):
+                    win.destroy()
+                    nav.selection_set(key)
+                    nav.see(key)
+                    select()
+            table.bind('<Double-1>',jump)
+            return
         tab=state['tabs'][state['active']];r=tab['rows'][int(idx)]
         n=simpledialog.askstring('Correct stack','Item name as listed on poe.ninja',initialvalue=r[0])
         if not n:return
@@ -966,7 +1021,7 @@ def run():
                     b,rr,im,y,page=data
                     k=record(state['tabs'],b,rr,page=page)
                     if k is None:continue
-                    state['active']=k
+                    if not state.get('combined'):state['active']=k
                     state['tabs'][k]['top']=y
                     cv.imwrite(str(root/(k+'.png')),im)
                     persist();render()
