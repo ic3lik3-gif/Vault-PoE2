@@ -1,6 +1,6 @@
 """Inventory observations and session valuation. All timing uses a monotonic clock."""
 from collections import Counter
-import time
+import time, uuid
 
 def de(number,places=3):
     return format(number,f',.{places}f').translate(str.maketrans(',.','.,'))
@@ -54,6 +54,9 @@ class Changes:
 
 class Session:
     def __init__(self):
+        self.uid=uuid.uuid4().hex
+        self.first_seen=None
+        self.curve=[[0,0]]
         self.started=None
         self.elapsed=0
         self.last=None
@@ -81,6 +84,7 @@ class Session:
             if n in items:now[n]+=q
             else:self.unknown+=1
         self.observed=time.time()
+        if self.first_seen is None:self.first_seen=self.observed
         self.current=now
         if not self.unknown:self.changes.observe(now,self.observed)
         if self.started is None:self.started=time.monotonic()
@@ -94,6 +98,9 @@ class Session:
             self.last=now.copy()
         else:self.last |= now
         self.in_stash=stash
+        total=self.total()
+        if total!=self.curve[-1][1]:
+            self.curve.append([round(self.seconds(),2),total])
 
     def total(self):return sum(self.earned.values())
     def rate(self):return self.total()*3600/max(1,self.seconds())

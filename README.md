@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.3.0-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.4.0-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.3.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.4.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -17,11 +17,19 @@ Use **Search** to filter the selected tab, and click a column heading to change 
 
 ## Inventory and loot per hour
 
-Open your inventory and move the cursor outside the bag for two seconds. The first stable scan sets a baseline. Click **Inventory** for the most recently seen stacks and session gains. Click **Reset session** before a new run, then open the inventory again. **Pause** suspends capture and the timer. Closing Vault or switching leagues resets the session.
+Open your inventory and move the cursor outside the bag for two seconds. The first stable scan sets a baseline. Click **Inventory** for the most recently seen stacks and session gains. Click **Finish session** to save the run. Click **Start session** and open the inventory again when ready. **Pause** suspends capture and the timer. Closing Vault or switching leagues saves the session and starts a fresh one on the next inventory scan.
 
 The movable overlay shows the current session’s estimated gross loot in Divine Orbs, the hourly rate, and elapsed time. Drag to move it, right-click to hide it, or use **Show overlay**. Amounts use German formatting, for example 1.234,56. Rates fluctuate most in the first few minutes.
 
 Only recognized stacks with visible quantities in the 12 × 5 bag count. Open the bag before depositing and let it update after depositing. Gains use prices at observation time. Stash totals stay separate. Vault ignores increases during an already observed stash interaction and keeps the highest observed bag quantities between deposits. It cannot reliably distinguish trades, missed transfers, a withdrawal before the first stash scan, or spending from loot. It does not measure net profit, gear, gold or items never shown in the bag. The timer includes time tabbed out. Inventory scans stay in memory.
+
+## Session history
+
+**History** shows runs from the selected league. Each session begins on the first inventory scan. The current run is saved on inventory updates, every 15 seconds while tracking, on pause and when leaving the app or league. An interrupted run stays available at its last successful save. Reopening Vault starts a separate run. Older versions did not record session history.
+
+Select a session to see the loot curve, active duration, quantities and share of value for each item. Hover over the curve to inspect a point. Earnings use prices at observation time. The overall rate divides all recorded loot by total active hours. It includes the current session and excludes pauses.
+
+Rename runs to compare farming strategies. **Export CSV** saves league summaries with German number formatting and semicolon separators. **Delete** removes a selected completed session after confirmation. Stash actions do not delete run history. The SQLite database is stored locally in the data folder as `sessions.sqlite3`. It stores totals, item gains and timestamps, without inventory screenshots.
 
 ## Inventory and Changes tabs
 
@@ -34,7 +42,7 @@ Only recognized stacks with visible quantities in the 12 × 5 bag count. Open th
 - **Whole session** includes all observed additions and removals, even if they cancel out.
 - **Set checkpoint** saves the last complete bag reading as a comparison point without changing the loot counter. Select **Since checkpoint** to revisit it.
 
-Inventory history and checkpoints are kept in memory for the session. Resetting the session, opening a league or exiting Vault clears them. The overlay reports estimated gross loot separately from net inventory changes.
+Inventory history and checkpoints are kept in memory for the session. Finishing the session, switching leagues or exiting Vault clears the live checkpoints. The loot breakdown remains in History. The overlay reports estimated gross loot separately from net inventory changes.
 
 ## Idols and empty scans
 
