@@ -39,7 +39,7 @@ def run():
         return
     app=tk.Tk()
 
-    app.title('Vault   /   Path of Exile 2')
+    app.title('Vault')
     app.geometry(f"{min(1200,app.winfo_screenwidth()-40)}x{min(855,app.winfo_screenheight()-90)}")
     app.minsize(975,640)
     app.tk.call('tk','scaling',1.33)
@@ -49,15 +49,16 @@ def run():
     app.option_add('*Font','{Segoe UI} 11')
     here=pathlib.Path(__file__).parent
     app.iconbitmap(str(here/'Vault.ico'))
+    app.bind('<Map>',lambda e:app.after_idle(lambda:shortcuts.dark_caption(app)) if e.widget==app else None)
     def frame(parent,color=bg,**kw):
         w=tk.Frame(parent,bg=color);w.pack(**kw);return w
     def label(parent,text,color=fg,size=11,face='Segoe UI',**kw):
         w=tk.Label(parent,bg=parent['bg'],fg=color,text=text,font=(face,size),anchor='w',bd=0)
         w.pack(**kw);return w
     def btn(parent,text,cmd,primary=False):
-        idle='#ebc488' if primary else '#223038'
+        idle='#e5c28c' if primary else '#233038'
         hover='#ffe0a6' if primary else '#334650'
-        w=tk.Button(parent,bg=idle,fg='#191712' if primary else fg,activebackground=hover,activeforeground='#161514' if primary else fg,text=text,command=cmd,relief='flat',bd=0,padx=15,pady=8,cursor='hand2',font=('Segoe UI Semibold',10),disabledforeground='#77878d')
+        w=tk.Button(parent,bg=idle,fg='#191712' if primary else fg,activebackground=hover,activeforeground='#161514' if primary else fg,text=text,command=cmd,relief='flat',bd=0,padx=13,pady=6,cursor='hand2',font=('Segoe UI Semibold',10),disabledforeground='#77878d')
         w.bind('<Enter>',lambda e:w.config(bg=hover) if w.cget('state')!='disabled' else None)
         w.bind('<Leave>',lambda e:w.config(bg=idle))
         w.pack(side='right',padx=4);return w
@@ -169,15 +170,8 @@ def run():
     st.map('TCombobox',fieldbackground=[('readonly',panel)],bordercolor=[('focus',gold)])
     app.option_add('*TCombobox*Listbox.background',panel)
     app.option_add('*TCombobox*Listbox.foreground',fg)
-    head=frame(app,fill='x',padx=23,pady=15)
-    logo=tk.Canvas(head,width=40,height=40,bg=bg,highlightthickness=0)
-    logo.pack(side='left')
-    for radius in (19,14):
-        logo.create_polygon(20,20-radius,20+radius,20,20,20+radius,20-radius,20,outline=gold,width=1,fill='')
-    logo.create_polygon(20,10,26,20,20,30,14,20,fill=gold)
-    logo.create_polygon(14,20,20,30,26,20,fill='#ab7741')
-    label(head,'V A U L T',gold,19,'Georgia',side='left',padx=(10,18))
-    label(head,'PATH OF EXILE  2',dim,9,'Segoe UI Semibold',side='left')
+    head=frame(app,fill='x',padx=16,pady=11)
+    bar=frame(head,side='left')
     def pause():
         state['enabled']=not state['enabled']
         state['run_id']=state.get('run_id',0)+1
@@ -185,11 +179,11 @@ def run():
             session.suspend()
             archive()
         update_meter()
-        toggle.config(text='Ⅱ   Pause' if state['enabled'] else '▶   Resume')
+        toggle.config(text='Pause' if state['enabled'] else 'Resume')
         live.config(text='●   Watching' if state['enabled'] else '●   Paused',fg=green if state['enabled'] else gold)
         status.config(text='Watching PoE 2' if state['enabled'] else 'Capture paused')
-    toggle=btn(head,'Ⅱ   Pause',pause,True)
-    live=label(head,'●   Watching',green,10,'Segoe UI Semibold',side='right',padx=(16,18))
+    toggle=btn(head,'Pause',pause)
+    live=label(head,'●   Watching',green,10,'Segoe UI Semibold',side='right',padx=(10,12))
     def refresh():
         if state['busy']:return
         state['busy']=True
@@ -231,8 +225,8 @@ def run():
     combo=ttk.Combobox(head,textvariable=league,values=[default,'Standard'],width=24,font=('Segoe UI',10))
     combo.pack(side='right',padx=4)
     combo.bind('<Return>',lambda e:openleague())
-    hero=tk.Canvas(app,bg=bg,height=195,highlightthickness=0)
-    hero.pack(fill='x',padx=25)
+    hero=tk.Canvas(app,bg=bg,height=172,highlightthickness=0)
+    hero.pack(fill='x',padx=20)
     art=Image.open(here/'vault-art.png').convert('RGB')
     state.update(amount='0,00',divines=0,stats='',images={},sort='Total div',reverse=True)
     exchange_buttons={}
@@ -253,10 +247,7 @@ def run():
             hero.last=(w,h)
         hero.delete('all')
         hero.create_image(0,0,image=hero.photo,anchor='nw')
-        hero.create_rectangle(0,0,w-1,h-1,outline='#685338')
-        for x,s in [(1,1),(w-2,-1)]:
-            for y,t in [(1,1),(h-2,-1)]:
-                hero.create_line(x+22*s,y,x,y,x,y+22*t,fill=gold,width=2)
+        hero.create_rectangle(0,0,w-1,h-1,outline='#354039')
         def txt(x,y,text,font,color):
             return hero.create_text(x,y,text=text,font=font,fill=color,anchor='w')
         small=h<155
@@ -266,16 +257,16 @@ def run():
         prices=state.get('items',{})
         unit=prices.get(orb,[0])[0]
         exchange='≈  '+de(state['divines']/unit,2) if unit>0 else 'Price unavailable'
-        txt(26,18 if small else 27,'S T A S H   V A L U E',('Segoe UI Semibold',10),gold)
-        y=49 if small else 72
-        n=txt(23,y,state['amount'],('Georgia',25 if small else 34),'#fff4dd')
+        txt(26,18 if small else 23,'Stash value',('Segoe UI Semibold',11),'#c4cfcc')
+        y=49 if small else 60
+        n=txt(23,y,state['amount'],('Segoe UI Semibold',23 if small else 31),'#fff4dd')
         x=hero.bbox(n)[2]+10
         icon=item_icon('Divine Orb') if prices else ''
         if icon:
             hero.create_image(x,y+1,image=icon,anchor='w')
             x+=39
-        txt(x,y+3,'Divine Orbs',('Georgia',14 if small else 17),gold)
-        ey=84 if small else 122
+        txt(x,y+3,'Divine Orbs',('Segoe UI Semibold',13 if small else 15),gold)
+        ey=84 if small else 105
         orb_icon=item_icon(orb) if prices and not small else ''
         if orb_icon:hero.create_image(41,ey,image=orb_icon)
         number=txt(64 if orb_icon else 26,ey,exchange,('Segoe UI Semibold',13 if small else 15),fg)
@@ -286,11 +277,10 @@ def run():
             button.configure(bg=gold if selected else '#142228',fg='#171916' if selected else '#cfdbdd',
                              relief='sunken' if selected else 'flat')
             hero.create_window(ex+i*83,ey,window=button,width=82,height=28,anchor='w')
-        sy=115 if small else 167
+        sy=115 if small else 146
         rule=103 if small else sy-18
         hero.create_line(27,rule,ex+166,rule,fill='#61513b')
-        hero.create_oval(27,sy-3,33,sy+3,fill=green if state.get('tabs') else dim,outline='')
-        txt(42,sy,state['stats'],('Segoe UI Semibold',10),'#c4d2d1')
+        txt(26,sy,state['stats'],('Segoe UI',10),'#bfcccf')
     def resize_art(event):
         if state.get('resize_job'):app.after_cancel(state['resize_job'])
         state['resize_job']=app.after(70,draw)
@@ -300,10 +290,10 @@ def run():
         compact_mode=event.height<775 or prefs.get('compact',False)
         if state.get('compact')==compact_mode:return
         state['compact']=compact_mode
-        hero.configure(height=132 if compact_mode else 195)
+        hero.configure(height=132 if compact_mode else 172)
         st.configure('Treeview',rowheight=prefs.get('rowheight',39 if compact_mode else 46))
     app.bind('<Configure>',responsive)
-    bottom=frame(app,side='bottom',fill='x',padx=21,pady=12)
+    bottom=frame(app,side='bottom',fill='x',padx=16,pady=10)
     def update_task(asset=None):
         updatebtn.config(state='disabled',text='Checking…' if asset is None else 'Downloading…')
         def worker():
@@ -335,9 +325,14 @@ def run():
         elif messagebox.askyesno('Vault updates',data+'\n\nOpen the private GitHub release page?'):
             webbrowser.open(updater.RELEASES)
     updatebtn=btn(bottom,'Check for updates',update_task)
-    label(bottom,'v'+updater.VERSION,dim,10,side='right',padx=12)
-    status=label(bottom,'',dim,10,side='left',padx=4)
-    meter=frame(app,panel,fill='x',padx=25,pady=(8,0))
+    version_label=label(bottom,'v'+updater.VERSION,dim,10,side='right',padx=12)
+    pricebtn=btn(bottom,'Refresh prices',refresh)
+    pricebtn.pack_configure(side='left')
+    market=label(bottom,'',dim,10,side='left',padx=12)
+    tk.Frame(bottom,bg=linecolor,width=1,height=18).pack(side='left',padx=6)
+    status=label(bottom,'',dim,10,side='left',padx=4,fill='x',expand=True)
+    status.bind('<Configure>',lambda e:status.config(wraplength=max(180,e.width-4)))
+    meter=frame(app,panel,fill='x',padx=20,pady=(0,0))
     pref=root/'overlay.json'
     prefs=read(pref)
     scaling={'auto_scale':prefs.get('auto_scale',True)}
@@ -468,7 +463,7 @@ def run():
         status.config(text='Session saved. Click Start session for a new run.')
     finish=btn(meter,'Finish session',reset)
 
-    tk.Frame(meter,bg=green,width=3).pack(side='left',fill='y',pady=6)
+    mini.pack_configure(padx=(3,10))
     rate=label(meter,'',green,13,'Segoe UI Semibold',side='left',padx=14,pady=8)
     metrics=label(meter,'',fg,10,side='left',padx=5)
     trend=tk.Canvas(meter,bg=panel,height=38,highlightthickness=0,bd=0)
@@ -516,11 +511,7 @@ def run():
         app.after(1000,tick)
         track_maps()
         update_meter()
-    bar=frame(app,fill='x',padx=21,pady=(0,8),before=hero)
-
-    btn(bar,'↻   Refresh prices',refresh)
-    market=label(bar,'',dim,10,side='right',padx=12)
-    body=frame(app,fill='both',expand=True,padx=25)
+    body=frame(app,fill='both',expand=True,padx=20,pady=(10,0))
     stash=frame(body,bg,fill='both',expand=True)
     sidebar=frame(stash,panel,side='left',fill='y')
     right=frame(stash,panel,side='right',fill='both',expand=True,padx=(15,0))
@@ -552,19 +543,19 @@ def run():
     def switch(name):
         if name!=state['page']:pages_ui[state['page']].pack_forget()
         for key,button in tabbuttons.items():
-            button.configure(bg='#233937' if key==name else bg,fg=gold if key==name else dim)
+            button.configure(bg=bg,fg=gold if key==name else dim)
             if key==name:button.accent.place(relx=0,rely=1,anchor='sw',relwidth=1,height=2)
             else:button.accent.place_forget()
         if name in ('History','Maps'):
             hero.pack_forget()
             archive()
-        elif not hero.winfo_manager():hero.pack(fill='x',padx=25,before=meter)
+        elif not hero.winfo_manager():hero.pack(fill='x',padx=20,before=meter)
         state['page']=name
         pages_ui[name].pack(fill='both',expand=True)
         populate(True)
     for name in pages_ui:
-        b=tk.Button(bar,text=name,font=('Segoe UI Semibold',11),bd=0,relief='flat',cursor='hand2',padx=17,pady=7,activebackground='#334650',activeforeground=gold,command=lambda n=name:switch(n))
-        b.pack(side='left',padx=4)
+        b=tk.Button(bar,text=name,font=('Segoe UI Semibold',11),bd=0,relief='flat',cursor='hand2',padx=13,pady=8,activebackground='#334650',activeforeground=gold,command=lambda n=name:switch(n))
+        b.pack(side='left',padx=2)
         b.accent=tk.Frame(b,bg=gold)
         b.bind('<Enter>',lambda e,n=name,w=b:w.config(bg='#1e2b30') if state['page']!=n else None)
         b.bind('<Leave>',lambda e,n=name,w=b:w.config(bg=bg) if state['page']!=n else None)
@@ -723,12 +714,12 @@ def run():
     clearbtn.configure(fg='#f2a799')
     for button in (clearbtn,btn(clearbar,'Forget',forget),btn(clearbar,'Rename',rename)):
         button.configure(padx=8,font=('Segoe UI Semibold',9))
-    sidehead=frame(sidebar,panel,fill='x',padx=14,pady=12)
-    label(sidehead,'Stash tabs',gold,13,'Segoe UI Semibold',side='left',pady=8)
+    sidehead=frame(sidebar,panel,fill='x',padx=14,pady=10)
+    label(sidehead,'Stash tabs',fg,12,'Segoe UI Semibold',side='left',pady=7)
     tabcount=label(sidehead,'',dim,10,'Segoe UI Semibold',side='right',pady=8)
     nav=tree(sidebar,[('Tab',180),('Div',78)])
-    line=frame(right,panel,fill='x',padx=12,pady=12)
-    title=label(line,'',fg,13,'Segoe UI Semibold',side='left',padx=5)
+    line=frame(right,panel,fill='x',padx=12,pady=10)
+    title=label(line,'',fg,12,'Segoe UI Semibold',side='left',padx=5)
     def review():
         k=state['active']
         if not k:return
@@ -742,6 +733,7 @@ def run():
         win=tk.Toplevel(app);win.title('Scan review  •  Green priced  /  Orange unpriced')
         pic=Image.fromarray(im[:,:,::-1]);pic.thumbnail((780,app.winfo_screenheight()-110))
         win.pic=ImageTk.PhotoImage(pic);tk.Label(win,image=win.pic).pack()
+        shortcuts.dark_caption(win)
     inspect=btn(line,'View scan',review)
 
     query=tk.StringVar()
@@ -902,7 +894,7 @@ def run():
                     state['tabs'][k]['top']=y
                     cv.imwrite(str(root/(k+'.png')),im)
                     persist();render()
-                    status.config(text=f"Watching PoE 2   •   Updated {state['tabs'][k]['name']}   •   {len(rr)} detected stacks")
+                    status.config(text=f"Updated {state['tabs'][k]['name'][:18]}   ·   {len(rr)} stacks")
                 elif kind=='prices':
                     state['scanner']=data
                     if recover_idols(state['tabs'],data):persist()
@@ -938,7 +930,8 @@ def run():
         update_meter()
     actions=dict(overlay=toggle_mini,through=lambda:apply_settings({'through':not prefs.get('through',False)}),
         checkpoint=checkpoint,pause=pause,finish=reset)
-    btn(bottom,'Settings',lambda:preferences.settings(app,prefs,apply_settings,(bg,panel,fg,dim,gold),detected))
+    settings_button=btn(bottom,'Settings',lambda:preferences.settings(app,prefs,apply_settings,(bg,panel,fg,dim,gold),detected))
+    settings_button.pack_configure(before=version_label)
     style_overlay()
     switch('Stash')
     openleague();poll();tick()

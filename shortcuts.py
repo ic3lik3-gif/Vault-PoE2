@@ -77,3 +77,22 @@ def clickthrough(win,enabled):
     flags=(flags|0x80000|0x20|0x08000000) if enabled else (flags & ~(0x20|0x08000000))
     u.SetWindowLongW(h,-20,flags)
     return bool(u.GetWindowLongW(h,-20)&0x20)==enabled
+
+
+def dark_caption(window):
+    # Keep the native non-client area for Windows snapping, DPI and accessibility.
+    import sys
+    build=sys.getwindowsversion().build
+    if build<17763:return
+    window.update_idletasks()
+    u.GetAncestor.restype=c.c_void_p
+    hwnd=c.c_void_p(u.GetAncestor(c.c_void_p(window.winfo_id()),2))
+    def set_attr(index,value):
+        n=c.c_int(value)
+        return c.windll.dwmapi.DwmSetWindowAttribute(hwnd,index,c.byref(n),c.sizeof(n))
+    if set_attr(20,1)!=0:set_attr(19,1)
+    if build>=22000:
+        set_attr(35,0x14100b)
+        set_attr(36,0xe7eef0)
+        set_attr(34,0x352e26)
+    u.SetWindowPos(hwnd,None,0,0,0,0,0x37)

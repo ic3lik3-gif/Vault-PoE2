@@ -1,6 +1,6 @@
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from shortcuts import ACTIONS
+from shortcuts import ACTIONS, dark_caption
 
 def settings(parent,prefs,apply,colors,detected):
     bg,panel,fg,dim,gold=colors
@@ -79,4 +79,5 @@ def settings(parent,prefs,apply,colors,detected):
     button(bar,'Save settings',submit).pack(side='right')
     button(bar,'Cancel',win.destroy).pack(side='right',padx=10)
     win.bind('<Escape>',lambda e:win.destroy())
+    dark_caption(win)
     return win
