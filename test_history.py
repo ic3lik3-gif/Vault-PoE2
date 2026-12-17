@@ -68,6 +68,31 @@ class ArchiveTests(unittest.TestCase):
         self.db.remove(self.s.uid)
         self.assertIsNone(self.db.receipt(self.s.uid))
 
+    def test_manual_correction_survives_autosave_and_undo(self):
+        self.scan(1)
+        self.s.area(('MapExample',79,42))
+        key=self.s.maps.active
+        self.s.observe([('A',1)],{'A':[2]},True)
+        self.s.observe([('A',2)],{'A':[2]},True)
+        self.s.observe([('A',1)],{'A':[2]},True)
+        self.db.save('L',self.s)
+        self.db.correct(self.s.uid,key,'A',1,2,receipt_time=self.s.receipt['time'])
+        self.db.save('L',self.s)
+        self.assertEqual(self.db.receipt(self.s.uid)['items']['A'],[1,1,0,0,2])
+        self.assertEqual(self.db.list('L')[0]['total'],2)
+        self.assertEqual(self.db.maps('L')[0]['total'],2)
+        self.assertEqual(self.db.strategies('L')[0]['gross'],2)
+        details,curve=self.db.detail(self.s.uid)
+        self.assertEqual(details['A'],[1,2])
+        self.assertEqual(curve[-1][1],2)
+        self.db.undo(self.db.adjustments(self.s.uid,key)[0]['entry'])
+        self.assertEqual(self.db.maps('L')[0]['total'],0)
+        self.assertEqual(self.db.receipt(self.s.uid)['items']['A'][3],1)
+        self.assertEqual(self.db.list('L')[0]['total'],0)
+        self.db.correct(self.s.uid,key,'A',1,2)
+        self.db.clear_all()
+        self.assertFalse(self.db.adjustments(self.s.uid))
+
     def test_idle(self):
         self.db.save('L',self.s)
         self.assertEqual(self.db.list('L'),[])

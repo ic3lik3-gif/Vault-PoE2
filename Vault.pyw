@@ -142,7 +142,7 @@ def run():
                     for batch in batches:
                         # During partial scans only confirm losses from visibly empty slots.
                         empty=None
-                        if stash and any(r[0]=='Unknown' for r in batch) and batch is batches[-1]:
+                        if stash and batch is batches[-1]:
                             empty={(x,y) for x in range(12) for y in range(5) if vacant(pack,(x,y))}
                         events.put(('pack',gen,(batch,stash,run_id,snapshot,empty)))
                     if not h:
@@ -492,14 +492,17 @@ def run():
     metrics=label(meter,'',fg,10,side='left',padx=5)
     trend=tk.Canvas(meter,bg=panel,height=38,highlightthickness=0,bd=0)
     trend.pack(side='left',fill='both',expand=True,padx=(12,16),pady=4)
+    def session_total():
+        return session.total()+sum(state.get('manual',{}).get(session.uid,{}).values())
     def draw_trend(*_):
         w,h=trend.winfo_width(),trend.winfo_height()
         trend.delete('all')
-        if w<132 or h<20 or session.total()<=0:return
+        if w<132 or h<20 or session_total()<=0:return
         # Keep the last earnings sample for each screen column.
         end=max(1,session.seconds())
-        peak=session.total()
-        points={round(4+(w-10)*min(1,x/end)):round(h-6-(h-12)*v/peak) for x,v in session.curve}
+        peak=session_total()
+        curve=history.detail(session.uid)[1] if state.get('manual',{}).get(session.uid) else session.curve
+        points={round(4+(w-10)*min(1,x/end)):round(h-6-(h-12)*v/peak) for x,v in curve}
         points[w-5]=6
         path=[4,h-6]
         for x,y in points.items():path.extend((x,path[-1],x,y))
@@ -515,7 +518,7 @@ def run():
         new_run.config(text='Start session' if stopped or not session.first_seen else 'New session')
         seconds=int(session.seconds())
         clock=f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}'
-        text=de(session.rate(),2)+' div/h' if session.observed and seconds else '— div/h'
+        text=de(map_rate(session_total(),session.seconds()),2)+' div/h' if (session.observed or session_total()) and seconds else '— div/h'
         rate.config(text='Stopped' if stopped else text,fg=dim if stopped else green)
         scan,color=state.get('signal',('Open bag',gold))
         if stopped:scan,color='Stopped',dim
@@ -524,7 +527,7 @@ def run():
         tile.itemconfig(scan_label,text=scan,fill=color)
         tile.itemconfig(activity,fill=color)
         fit_value(mini_rate,text,15)
-        fit_value(mini_total,de(session.total(),2)+' div',16)
+        fit_value(mini_total,de(session_total(),2)+' div',16)
         active=session.maps.active
         name=session.maps.runs[active]['name'] if active else 'Waiting for map' if state['enabled'] else 'Paused'
         tile.itemconfig(mini_map,text='Session stopped' if stopped else name)
@@ -535,7 +538,7 @@ def run():
         tile.itemconfig(map_time,text=duration(session.maps.duration(active)) if active else '')
         tile.itemconfig(mini_clock,text='Stopped' if stopped else clock if session.started is not None else ('Paused' if session.observed else 'Waiting'))
         amount=sum(q*state['items'].get(n,[0])[0] for n,q in session.current.items())
-        metrics.config(text=(f'{clock}     •     Loot  {de(session.total(),2)} div     •     Bag  {de(amount)} div' if session.observed else 'Click Start session to track again' if stopped else f'{clock}     •     Open bag for baseline' if session.first_seen else 'Open bag or enter a map to begin'))
+        metrics.config(text=(f'{clock}     •     Loot  {de(session_total(),2)} div     •     Bag  {de(amount)} div' if session.observed else 'Click Start session to track again' if stopped else f'{clock}     •     Open bag for baseline' if session.first_seen else 'Open bag or enter a map to begin'))
         draw_trend()
         populate()
     def tick():
@@ -631,9 +634,25 @@ def run():
         selection=maptable.selection()
         if selection and selection[0] in state.get('map_rows',{}):
             insights.edit(state['map_rows'][selection[0]],state['league'],lambda:map_view(True))
+    def refresh_corrections():
+        manual=Counter()
+        qty=Counter()
+        for e in history.adjustments(session.uid):
+            manual[e['item']]+=e['value']
+            qty[e['item']]+=e['qty']
+        state['manual']={session.uid:manual}
+        state['manual_qty']={session.uid:qty}
+        state['detail_key']=None
+        update_meter()
+        populate(True)
+    def correct_map():
+        selection=maptable.selection()
+        if selection and selection[0] in state.get('map_rows',{}):
+            insights.correct(state['map_rows'][selection[0]],state['items'],refresh_corrections)
     def compare():
         if archive():insights.compare(state['league'])
     btn(mapbar,'Compare strategies',compare)
+    correct_button=btn(mapbar,'Correct loot',correct_map)
     edit_map_button=btn(mapbar,'Set strategy',edit_map)
     mapstatus=label(mapbar,'',gold,10,side='left',padx=5)
     mapdetail=label(mapbox,'',dim,10,side='bottom',fill='x',padx=15,pady=12)
@@ -642,6 +661,7 @@ def run():
     maptable.tag_configure('active',foreground=green)
     def show_map(*_):
         selection=maptable.selection()
+        correct_button.config(state='normal' if selection else 'disabled')
         edit_map_button.config(state='normal' if selection else 'disabled')
         record=state.get('map_rows',{}).get(selection[0]) if selection else None
         loot=state.get('loot',{}).get(selection[0],{}) if selection else {}
@@ -671,7 +691,7 @@ def run():
             show_map()
         k=session.maps.active
         if k and maptable.exists(session.uid+k):
-            r=session.maps.runs[k]
+            r=state['map_rows'][session.uid+k]
             maptable.item(session.uid+k,text='  ●  '+r['name'],tags=('active',),values=values(r,session.maps.duration(k),state['map_rows'][session.uid+k]['strategy']))
     def signed(n,quantity=False):
         return ('+' if n>0 else '')+(de(n,0) if quantity else compact(n))
@@ -693,13 +713,15 @@ def run():
             current=session.current
             v=sum(price(n)*q for n,q in current.items())
             bagtitle.config(text='Inventory    ·    '+de(v)+' div')
-            names=current.keys() | session.gained.keys() | session.deposited.keys() | session.withdrawn.keys()
+            manual=state.get('manual',{}).get(session.uid,Counter())
+            extra=state.get('manual_qty',{}).get(session.uid,Counter())
+            names=current.keys() | manual.keys() | session.gained.keys() | session.deposited.keys() | session.withdrawn.keys()
             names=[n for n in names if bagsearch.get().casefold().strip() in n.casefold()]
             for j,n in enumerate(sorted(names,key=lambda n:(-current[n]*price(n),-session.earned[n],n))):
                 q=current[n]
-                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
+                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n]+extra[n],0),compact(session.earned[n]+manual[n])),tags=('alt',) if j%2 else ())
             placeholder(bagtable,'Click Start session to track another run.' if state.get('finished') else 'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
-            reason='First-map deposits estimated' if session.estimated else 'Awaiting first deposit' if session.pending else 'Transfers separate from loot'
+            reason='Includes estimated deposits' if session.estimated else 'Awaiting first deposit' if session.pending else 'Transfers separate from loot'
             baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Deposited  {de(sum(q*price(n) for n,q in session.deposited.items()))} div    •    {reason}' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
             return
         markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')

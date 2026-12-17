@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.0-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.1-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.6.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.6.1-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -49,7 +49,9 @@ Rename runs to compare farming strategies. **Export CSV** saves league summaries
 
 ## Deposit receipts and strategy comparisons
 
-The overlay reports when Vault needs a bag scan, when a scan is ready or partial, and when moving the cursor may help. **Inventory → Last deposit** shows the last observed batch. **History → Last deposit** opens the saved receipt for the selected session. Deposits during one stash visit are grouped until a 30-second gap. Values use prices at observation time. Previously counted gains, first-map estimates and likely redeposited withdrawals are shown separately. Other quantities include starting items and unmatched transfers. Mixed stacks can be ambiguous. A receipt can only show items Vault saw.
+The overlay reports when Vault needs a bag scan, when a scan is ready or partial, and when moving the cursor may help. **Inventory → Last deposit** shows the last observed batch. **History → Last deposit** opens the saved receipt for the selected session. Deposits during one stash visit are grouped until a 30-second gap. Values use prices at observation time. Previously counted gains, first-map estimates and likely redeposited withdrawals are shown separately. Other quantities include starting items and unmatched transfers. If a stack becomes readable in a previously obscured or unresolved slot within three seconds of opening the stash, Vault can estimate it on deposit. Matching stash decreases, previously empty slots and strict mode prevent this fallback. Mixed stacks can be ambiguous. A receipt can only show items Vault saw.
+
+For a missed drop, select the run in **Maps → Correct loot**. Choose the item and quantity, then confirm **Add loot**. Additions use a matching recent withdrawal from the last receipt if available, otherwise current exchange prices. Vault stores additions separately from scans. Select an addition and click **Undo selected** to reverse it. Session chart timing for manual additions is approximate.
 
 On **Maps**, select a run and click **Set strategy** to group it with other maps. **Compare strategies** ranks groups in the current league by loot per hour using total map time. Untagged runs are grouped by map name. The comparison also shows map count, average time and loot per map. Open **History → Compare** for the same report. Deleting a session removes its receipt and strategy labels.
 

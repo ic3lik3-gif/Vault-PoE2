@@ -92,3 +92,56 @@ class Deposits(unittest.TestCase):
         self.s.area(('MapWharf',79,123))
         self.s.observe([],items,True)
         self.assertFalse(self.s.gained)
+
+
+class LateRecognition(unittest.TestCase):
+    def setUp(self):
+        self.items={'Divine Orb':[1.0], 'Other':[.284905]}
+        self.divine=('Divine Orb',1,154,88,.95,70)
+        self.hidden=('Unknown',1,154,88,.80,70)
+        self.other=('Other',1,84,88,.93,70)
+        self.s=Session()
+        self.s.observe([],self.items,False)
+        self.s.area(('MapHeadland',79,42))
+        self.s.area(('HideoutCanal',60,1))
+
+    def test_headland(self):
+        self.s.observe([self.other,self.hidden],self.items,True)
+        self.s.observe([self.divine],self.items,True)
+        self.assertAlmostEqual(self.s.total(),.284905)
+        self.s.observe([],self.items,True)
+        self.s.observe([],self.items,True)
+        self.assertEqual(self.s.withdrawn['Divine Orb'],0)
+        self.assertAlmostEqual(self.s.total(),1.284905)
+        self.assertAlmostEqual(self.s.maps.runs['MapHeadland-42']['total'],1.284905)
+        self.assertEqual(self.s.receipt['items']['Divine Orb'],[1,0,1,0,1.0])
+        self.assertTrue(self.s.receipt['partial'])
+
+    def test_occluded_slot(self):
+        self.s.observe([self.other],self.items,True,empty={(x,y) for x in range(12) for y in range(5)}-{(1,1),(2,1)})
+        self.s.observe([self.divine],self.items,True)
+        self.s.observe([],self.items,True)
+        self.assertEqual(self.s.gained['Divine Orb'],1)
+
+    def test_empty_slot_is_withdrawal(self):
+        self.s.observe([self.other],self.items,True,empty={(2,1)})
+        self.s.observe([self.divine],self.items,True)
+        self.s.observe([],self.items,True)
+        self.assertFalse(self.s.gained['Divine Orb'])
+        self.assertEqual(self.s.withdrawn['Divine Orb'],1)
+
+    def test_stash_evidence_wins(self):
+        from collections import Counter
+        self.s.observe([self.hidden],self.items,True)
+        self.s.observe([self.divine],self.items,True,Counter({'Divine Orb':1}))
+        self.s.observe([],self.items,True)
+        self.assertFalse(self.s.gained['Divine Orb'])
+        self.assertEqual(self.s.withdrawn['Divine Orb'],1)
+
+    def test_timeout(self):
+        from unittest.mock import patch
+        self.s.observe([self.hidden],self.items,True)
+        with patch('session.time.monotonic',return_value=self.s.reveal_until+1):
+            self.s.observe([self.divine],self.items,True)
+            self.s.observe([],self.items,True)
+        self.assertFalse(self.s.gained['Divine Orb'])

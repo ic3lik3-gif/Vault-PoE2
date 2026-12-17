@@ -57,6 +57,9 @@ class Session:
     def __init__(self):
         self.maps=MapRuns()
         self.pending=Counter()
+        self.covered=set()
+        self.reveal_until=0
+        self.opening_partial=False
         self.pending_map=None
         self.estimated=Counter()
         self.receipt=None
@@ -108,7 +111,7 @@ class Session:
             self.receipt={'time':self.observed,'items':{},'partial':False}
         self.deposit_open=True
         self.receipt['time']=self.observed
-        self.receipt['partial'] |= bool(self.unknown)
+        self.receipt['partial'] |= bool(self.unknown) or self.opening_partial
         for n,q in losses.items():
             estimated=credit[n]
             drawn=min(q-estimated,self.pulled[n])
@@ -126,6 +129,27 @@ class Session:
         for n,q,*_ in rows:
             if n in items:now[n]+=q
             else:self.unknown+=1
+        # A tooltip can hide a stack on the first frame of a stash visit.
+        # Only consider slots which were already occupied or unreadable.
+        cells={(round((r[2]-12)/70.34),round((r[3]-17)/70.34)):r[:2]
+               for r in rows if len(r)>=4}
+        known={slot:v for slot,v in cells.items() if v[0] in items}
+        revealed=Counter()
+        if not stash or not self.in_stash:
+            self.covered.clear()
+            self.opening_partial=bool(stash and self.unknown)
+            if stash and self.last is not None and not strict and recover:
+                self.covered=set(cells)-set(known)
+                if empty is not None:
+                    self.covered.update({(x,y) for x in range(12) for y in range(5)}-empty-set(known))
+                self.reveal_until=time.monotonic()+3
+        elif time.monotonic()<=self.reveal_until and recover and not strict:
+            self.covered.difference_update(empty or ())
+            for slot in self.covered.intersection(known):
+                name,q=known[slot]
+                revealed[name]+=q
+                self.covered.remove(slot)
+        else:self.covered.clear()
         first=self.observed is None and not self.changes.base
         self.observed=time.time()
         if self.first_seen is None:self.first_seen=self.observed
@@ -143,7 +167,16 @@ class Session:
         if self.last is not None:
             gains=now-self.last
             if stash:
-                moved=gains if self.in_stash or strict else gains & (removed or Counter())
+                matched=gains & (removed or Counter())
+                moved=gains if self.in_stash or strict else matched
+                # A late match is provisional until that quantity is deposited.
+                # Never recover a withdrawal supported by the stash snapshot.
+                late=(gains-matched) & revealed
+                if late:
+                    moved=moved-late
+                    gains=gains-late
+                    self.pending_map=key
+                    self.pending.update(late)
                 self.withdrawn.update(moved)
                 self.pulled.update(moved)
                 losses=self.last-now
@@ -173,14 +206,13 @@ class Session:
                 value=q*items[n][0]
                 self.earned[n]+=value
                 self.maps.gain(n,q,value)
-        if not self.maps.active and not self.unknown and not self.pending:self.maps.last=None
+        if not self.maps.active and not self.unknown and not self.pending and not self.covered:self.maps.last=None
         # Outside the stash, remember previously seen quantities across missed
         # reads. Deposits establish a lower baseline for the next run.
         if self.last is None or (stash and not self.unknown):
             self.last=now.copy()
         else:self.last |= now
-        self.slots={(round((r[2]-12)/70.34),round((r[3]-17)/70.34)):r[:2]
-                    for r in rows if len(r)>=4 and r[0] in items}
+        self.slots=known
         self.in_stash=stash
         total=self.total()
         if total!=self.curve[-1][1]:
