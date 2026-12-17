@@ -83,12 +83,12 @@ def run():
         app.destroy()
     app.protocol('WM_DELETE_WINDOW',close)
     def watch():
-        invprev=invlast=None
+        reads=BagReads()
         location=None
         prev=done=None
         with mss.MSS() as cam:
             while True:
-                time.sleep(.55)
+                time.sleep(.14 if reads.previous is not None else .32)
                 try:
                     gen=state['gen']
                     run_id=state.get('run_id',0)
@@ -96,7 +96,7 @@ def run():
                     framepair=capture(cam,scaling) if state['enabled'] and sc else None
                     if framepair is None:
                         if location!='off':events.put(('location',gen,'off'))
-                        location='off';invprev=invlast=prev=done=None
+                        location='off';reads=BagReads();prev=done=None
                         continue
                     im,inv,stash,front=framepair
                     scaled=scaling.get("_scaled",False)
@@ -104,26 +104,26 @@ def run():
                     if location!=mode:events.put(('location',gen,mode))
                     location=mode
                     pack=None if state.get('finished') else inventory_grid(inv)
+                    batches=[]
                     if pack is None:
-                        invprev=invlast=None
-                        events.put(('away',gen,stash))
+                        reads=BagReads()
+                        if not stash:events.put(('away',gen,None))
                     else:
-                        # Require two agreeing reads. Animation outside item stacks is irrelevant.
-                        rr=read_inventory(sc,pack,scaled)
-                        if prefs.get('currency_only',True):
-                            rr=[r for r in rr if r[0] not in sc.items or sc.items[r[0]][2]=='Currency']
-                        mark=(gen,run_id,id(sc),stash,tuple(row[:4] for row in rr))
-                        if mark==invprev and mark!=invlast:
-                            snapshot=None
-                            if stash and im is not None and (current:=header(im)):
-                                top,badge=current
-                                sub=page_id(im[top:top+846,20:866])
-                                if sub is not None:
-                                    snapshot=(badge,sub,sc.scan(im,top,sub,scaled=scaled))
-                            events.put(('pack',gen,(rr,stash,run_id,snapshot)))
-                            invlast=mark
-                        invprev=mark
+                        rr=tracked(read_inventory(sc,pack,scaled),sc.items,prefs.get('basic_only',False))
+                        batches=reads.feed((gen,run_id,id(sc),stash),rr,pack,stash,scaling.get('_hover',False))
                     h=header(im) if im is not None else None
+                    snapshot=None
+                    if batches and stash and h:
+                        top,badge=h
+                        sub=page_id(im[top:top+846,20:866])
+                        if sub is not None:
+                            snapshot=(badge,sub,sc.scan(im,top,sub,scaled=scaled))
+                    for batch in batches:
+                        # During partial scans only confirm losses from visibly empty slots.
+                        empty=None
+                        if stash and any(r[0]=='Unknown' for r in batch) and batch is batches[-1]:
+                            empty={(x,y) for x in range(12) for y in range(5) if vacant(pack,(x,y))}
+                        events.put(('pack',gen,(batch,stash,run_id,snapshot,empty)))
                     if not h:
                         prev=done=None
                         continue
@@ -140,7 +140,7 @@ def run():
                         continue
                     sig=(gen,id(sc),sig)
                     if done==sig:continue
-                    rows=sc.scan(im,y,page,scaled=scaled)
+                    rows=snapshot[2] if snapshot else sc.scan(im,y,page,scaled=scaled)
                     events.put(('scan',gen,(b,rows,part.copy(),y,page)))
                     done=sig
                 except Exception as e:
@@ -468,7 +468,7 @@ def run():
     tk.Entry(bagbar,textvariable=bagsearch,width=20,bg=bg,fg=fg,insertbackground=gold,relief='flat').pack(side='right',ipady=6,padx=6)
     label(bagbar,'Search',dim,10,side='right',padx=6)
     baginfo=label(bag,'',dim,10,side='bottom',fill='x',padx=16,pady=9)
-    bagtable=tree(bag,[('Item',285),('In bag',100),('Div each',117),('Bag div',110),('Gained',100),('Loot div',115)])
+    bagtable=tree(bag,[('Item',235),('In bag',74),('Div each',98),('Bag div',90),('Deposited',98),('Withdrew',96),('Gained',82),('Loot div',99)])
     changesbar=frame(changes,panel,fill='x',padx=10,pady=10)
     modes={'Since last removal':'auto','Last removal':'last','Whole session':'session','Since checkpoint':'manual'}
     period=tk.StringVar(value=next(iter(modes)))
@@ -545,13 +545,13 @@ def run():
             current=session.current
             v=sum(price(n)*q for n,q in current.items())
             bagtitle.config(text='Inventory    ·    '+de(v)+' div')
-            names=current.keys() | session.gained.keys()
+            names=current.keys() | session.gained.keys() | session.deposited.keys() | session.withdrawn.keys()
             names=[n for n in names if bagsearch.get().casefold().strip() in n.casefold()]
             for j,n in enumerate(sorted(names,key=lambda n:(-current[n]*price(n),-session.earned[n],n))):
                 q=current[n]
-                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
+                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
             placeholder(bagtable,'Click Start session to track another run.' if state.get('finished') else 'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
-            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Estimated deposits  {de(sum(session.deposited.values()),0)}    •    Withdrawals  {de(sum(session.withdrawn.values()),0)}' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
+            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Deposited  {de(sum(q*price(n) for n,q in session.deposited.items()))} div    •    Transfers are separate from loot' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
             return
         markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')
         mode=modes[period.get()]
@@ -761,7 +761,7 @@ def run():
                         archive()
                         live.config(text='●   Waiting')
                     else:live.config(text='●   '+data)
-                elif kind=='away':session.in_stash=data
+                elif kind=='away':session.in_stash=False
                 elif kind=='pack' and state['enabled'] and not state.get('finished') and data[2]==state.get('run_id',0):
                     removed=Counter()
                     if data[3]:
@@ -770,7 +770,7 @@ def run():
                         if old and usable(latest) and all(r[0]!='Unknown' for r in latest):
                             for n,q,*_ in old['rows']:removed[n]+=q
                             for n,q,*_ in latest:removed[n]-=q
-                    session.observe(data[0],state['items'],data[1],removed,prefs.get('strict',False))
+                    session.observe(data[0],state['items'],data[1],removed,prefs.get('strict',False),data[4])
                     archive()
                     populate()
                 elif kind=='scan' and state['enabled']:
@@ -795,8 +795,8 @@ def run():
     st.map('TNotebook.Tab',background=[('selected',panel)],foreground=[('selected',gold)])
     def apply_settings(options):
         if 'hotkeys' in options:keys.apply(options['hotkeys'])
-        changed=options.get('currency_only',True)!=prefs.get('currency_only',True)
-        if 'currency_only' in options and changed:
+        changed=options.get('basic_only',False)!=prefs.get('basic_only',False)
+        if 'basic_only' in options and changed:
             session.last=None
             session.current.clear()
             session.changes=session.changes.__class__()

@@ -56,6 +56,7 @@ class Changes:
 class Session:
     def __init__(self):
         self.maps=MapRuns()
+        self.slots={}
         self.deposited=Counter()
         self.withdrawn=Counter()
         self.uid=uuid.uuid4().hex
@@ -90,7 +91,7 @@ class Session:
     def seconds(self):
         return self.elapsed+(time.monotonic()-self.started if self.started is not None else 0)
 
-    def observe(self,rows,items,stash,removed=None,strict=False):
+    def observe(self,rows,items,stash,removed=None,strict=False,empty=None):
         now=Counter()
         self.unknown=0
         for n,q,*_ in rows:
@@ -106,7 +107,14 @@ class Session:
             if stash:
                 moved=gains if self.in_stash or strict else gains & (removed or Counter())
                 self.withdrawn.update(moved)
-                if not self.unknown:self.deposited.update(self.last-now)
+                losses=self.last-now
+                if self.unknown:
+                    confirmed=Counter()
+                    for slot,(name,qty) in self.slots.items():
+                        if empty and slot in empty:confirmed[name]+=qty
+                    losses=losses & confirmed
+                    self.last-=losses
+                self.deposited.update(losses)
                 gains=gains-moved
             for n,q in gains.items():
                 self.gained[n]+=q
@@ -119,6 +127,8 @@ class Session:
         if self.last is None or (stash and not self.unknown):
             self.last=now.copy()
         else:self.last |= now
+        self.slots={(round((r[2]-12)/70.34),round((r[3]-17)/70.34)):r[:2]
+                    for r in rows if len(r)>=4 and r[0] in items}
         self.in_stash=stash
         total=self.total()
         if total!=self.curve[-1][1]:

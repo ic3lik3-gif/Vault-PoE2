@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.5.0-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.5.1-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.5.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.5.1-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -25,7 +25,7 @@ Only recognized stacks with visible quantities in the 12 × 5 bag count. Open th
 
 ## Maps and settings
 
-Inventory and earnings default to **Currency only**. Turn this off in **Settings → Tracking** to include other supported exchange stacks. Switching the filter sets a fresh bag baseline and clears change checkpoints. Already recorded gains stay in the session. Stash snapshots keep all supported categories.
+Inventory and earnings include supported exchange stacks by default. Gear stays excluded. **Settings → Tracking → Limit inventory to basic currency and omens** keeps omens even though the price feed groups them under Ritual. Switching the filter sets a fresh bag baseline and clears change checkpoints. Already recorded gains stay in the session. Stash snapshots keep all supported categories.
 
 **Maps** reads area transitions locally from the game’s Client.txt. Use **Browse** if Vault cannot locate it. Open your bag before the first map and again before depositing. Map time begins when Vault detects entry, excludes hideout breaks and groups re-entry to the same instance within a session. The first complete scan within 90 seconds after returning can still add loot to that map. Select a row for its top pickups. Only visible quantity changes can be attributed. A missed scan, unsupported zone or late pickup can affect the estimate. Session history includes map runs and deleting a session removes its map rows.
 
@@ -43,7 +43,9 @@ Rename runs to compare farming strategies. **Export CSV** saves league summaries
 
 ## Inventory and Changes tabs
 
-**Inventory** shows the last observed contents and value of the bag. Items that contributed to this session’s loot stay in the list with a zero quantity after you deposit them. Search filters this list.
+**Inventory** shows the last observed contents and value of the bag. Items that contributed to this session’s loot stay in the list with a zero quantity after you deposit them. The Deposited and Withdrew columns show quantities moved during the session. The footer values deposits at current prices. This includes transfers of starting items and redeposits, which do not add to loot. Search filters this list.
+
+Vault checks the bag more frequently during transfers. A recognized stack followed by a visibly empty slot can confirm a fast deposit. Tooltips, an unobserved bag or closing the stash too quickly can still hide transfers. For best results leave the bag visible briefly before and after the batch.
 
 **Changes** compares recognized inventory quantities between stable scans. It shows quantities before and after, additions, removals and net change in Divine Orbs at current prices. The initial scan is a baseline. Scans with unresolved stacks are skipped for these comparisons.
 

@@ -55,7 +55,7 @@ def settings(parent,prefs,apply,colors,detected):
     check(scan,3,'auto_scale','Detect game resolution and interface scale automatically',True)
     check(scan,4,'strict','Exclude all gains while the stash is open',False)
     text(scan,'Strict mode helps avoid withdrawals. Scan your bag before\nopening the stash or the last pickups can be missed.',dim,('Segoe UI',10)).grid(row=5,columnspan=2,sticky='w',pady=5)
-    check(scan,6,'currency_only','Currency only in inventory and earnings',True)
+    check(scan,6,'basic_only','Limit inventory to basic currency and omens',False)
     text(keys,'Optional global shortcuts',gold,('Segoe UI Semibold',12)).grid(row=0,columnspan=2,sticky='w')
     text(keys,'Leave blank to disable. Use Ctrl, Shift or Alt with a letter, digit\nor F-key. Function keys also work alone.',dim,('Segoe UI',10)).grid(row=1,columnspan=2,sticky='w',pady=8)
     bindings={}

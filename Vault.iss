@@ -2,7 +2,7 @@
 SetupIconFile=Vault.ico
 AppId=VaultPoE2
 AppName=Vault for PoE 2
-AppVersion=1.5.0
+AppVersion=1.5.1
 DefaultDirName={localappdata}\Programs\VaultPoE2
 PrivilegesRequired=lowest
 ArchitecturesAllowed=x64compatible
@@ -10,7 +10,7 @@ DisableProgramGroupPage=yes
 DisableDirPage=yes
 WizardStyle=modern
 OutputDir=artifacts
-OutputBaseFilename=Vault-Setup-1.5.0-x64
+OutputBaseFilename=Vault-Setup-1.5.1-x64
 Compression=lzma2/fast
 SolidCompression=yes
 UninstallDisplayIcon={app}\Vault.exe

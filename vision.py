@@ -110,6 +110,7 @@ def capture(cam,settings=None):
     settings['_display']=f'{width} × {height}   /   UI {scale:.0%}'
     left,right=panels(image,scale)
     stash_open=match(cv.cvtColor(left[70:118,350:530],cv.COLOR_BGR2GRAY),layout['title'])>.82
+    settings['_hover']=False
     if front:
         mouse=w.POINT()
         u.GetCursorPos(c.byref(mouse))
@@ -118,7 +119,7 @@ def capture(cam,settings=None):
         if 0<x<890 and 171<y<1138:
             h=header(left)
             if not h or y>h[0]+83 or not page_id(left[h[0]:,20:866]):left=None
-        if width*1440/height/scale-884<x<width*1440/height/scale-8 and 760<y<1158:right=None
+        if width*1440/height/scale-884<x<width*1440/height/scale-8 and 760<y<1158:settings['_hover']=True
     return left,right,stash_open,front
 
 def inventory_grid(right):
@@ -141,6 +142,58 @@ def read_inventory(scanner,grid,scaled=False):
         if size!=70 or confidence<.83:row=('Unknown',q,x,y,confidence,size)
         result.append(row)
     return result
+
+def tracked(rows,items,basic_only=False):
+    # The exchange lists Omens under Ritual. All supported feeds exclude gear.
+    return [r for r in rows if not basic_only or r[0] not in items or
+            items[r[0]][2]=='Currency' or r[0].startswith('Omen of ')]
+
+def cell(row):
+    return round((row[2]-12)/70.34),round((row[3]-17)/70.34)
+
+def vacant(grid,slot):
+    x,y=(round(n*70.34) for n in slot)
+    patch=grid[y+6:y+64,x+6:x+64]
+    return patch.mean()<10 and patch.std()<7 and patch.max()<48
+
+class BagReads:
+    # While depositing, a stack can leave between two camera frames.
+    # An empty slot corroborates its removal. An opaque tooltip does not.
+    def __init__(self):
+        self.context=None
+        self.previous=None
+        self.sent=None
+
+    def feed(self,context,rows,grid,stash,hover):
+        if context!=self.context:
+            self.__init__()
+            self.context=context
+        if hover and not stash:return []
+        old=self.previous
+        if hover and old is not None:
+            present={cell(r) for r in rows}
+            rows=rows+[r for r in old if cell(r) not in present and not vacant(grid,cell(r))]
+        rows=sorted(rows,key=cell)
+        self.previous=rows
+        if old is None:return []
+        def mark(rr):return tuple((cell(r),r[0],r[1]) for r in rr)
+        before,after=mark(old),mark(rows)
+        if before==after:
+            if after==self.sent:return []
+            self.sent=after
+            return [rows]
+        if not stash or not set(after)<set(before):return []
+        missing=[r for r in old if cell(r) not in {cell(t) for t in rows}]
+        if not all(vacant(grid,cell(r)) for r in missing):return []
+        if self.sent!=before:
+            # One uncertain stack should not suppress the rest of the batch.
+            old=[r for r in old if r not in missing or (r[0]!='Unknown' and r[4]>=.87)]
+            if old==rows:return []
+        # The remaining stacks agree in both frames. Deliver the before/after
+        # pair in order, even during a succession of quick transfers.
+        out=[rows] if self.sent==before else [old,rows]
+        self.sent=after
+        return out
 
 def numbers(im,top,bag=False):
     bw=(im.min(2)>155).astype('uint8')
