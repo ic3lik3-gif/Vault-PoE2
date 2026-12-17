@@ -17,6 +17,57 @@ class ArchiveTests(unittest.TestCase):
     def scan(self,q,price=2):
         self.s.observe([('A',q)],{'A':[price]},False)
         self.db.save('L',self.s)
+    def test_clear_across_leagues(self):
+        for league in ['A','B']:
+            run=Session()
+            run.area(('MapWharf',79,33))
+            self.db.save(league,run)
+        self.assertEqual(self.db.count(),2)
+        self.db.clear_all()
+        self.assertEqual(self.db.count(),0)
+        self.assertEqual(self.db.db.execute('SELECT COUNT(*) FROM map_runs').fetchone()[0],0)
+        self.scan(1)
+        self.assertEqual(self.db.count(),1)
+
+    def test_clear_rollback(self):
+        import sqlite3
+        self.s.area(('MapWharf',79,33))
+        self.scan(1)
+        self.db.db.execute("CREATE TRIGGER blocked BEFORE DELETE ON runs BEGIN SELECT RAISE(ABORT,'blocked'); END")
+        with self.assertRaises(sqlite3.IntegrityError):self.db.clear_all()
+        self.assertEqual(len(self.db.maps('L')),1)
+        self.assertEqual(self.db.count(),1)
+
+    def test_compare_weighted_rates_and_persist_labels(self):
+        for i,seconds in enumerate([600,1200]):
+            run=Session()
+            run.area(('MapWharf',79,i))
+            key=run.maps.active
+            run.maps.leave()
+            run.maps.runs[key].update(seconds=seconds,total=2)
+            self.db.save('L',run)
+            self.db.note(run.uid,key,'Ritual')
+            self.db.save('L',run)
+        group,=self.db.strategies('L')
+        self.assertEqual((group['name'],group['maps'],group['rate']),('Ritual',2,8))
+        self.assertFalse(self.db.strategies('Other'))
+        self.db.clear_all()
+        self.assertFalse(self.db.strategies('L'))
+        self.assertEqual(self.db.db.execute('SELECT COUNT(*) FROM map_notes').fetchone()[0],0)
+
+    def test_receipt(self):
+        self.scan(1)
+        self.scan(4)
+        self.s.observe([],{'A':[2]},True)
+        self.db.save('L',self.s)
+        self.assertEqual(self.db.receipt(self.s.uid)['items']['A'],[4,3,0,0,8])
+        self.s.observe([('A',1)],{'A':[2]},True)
+        self.s.observe([],{'A':[2]},True)
+        self.db.save('L',self.s)
+        self.assertEqual(self.db.receipt(self.s.uid)['items']['A'],[5,3,0,1,10])
+        self.db.remove(self.s.uid)
+        self.assertIsNone(self.db.receipt(self.s.uid))
+
     def test_idle(self):
         self.db.save('L',self.s)
         self.assertEqual(self.db.list('L'),[])

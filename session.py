@@ -59,6 +59,10 @@ class Session:
         self.pending=Counter()
         self.pending_map=None
         self.estimated=Counter()
+        self.receipt=None
+        self.unbanked=Counter()
+        self.pulled=Counter()
+        self.deposit_open=False
         self.slots={}
         self.deposited=Counter()
         self.withdrawn=Counter()
@@ -98,7 +102,25 @@ class Session:
     def seconds(self):
         return self.elapsed+(time.monotonic()-self.started if self.started is not None else 0)
 
+    def record_deposit(self,losses,credit,items):
+        if not losses:return
+        if not self.deposit_open or not self.receipt or self.observed-self.receipt['time']>30:
+            self.receipt={'time':self.observed,'items':{},'partial':False}
+        self.deposit_open=True
+        self.receipt['time']=self.observed
+        self.receipt['partial'] |= bool(self.unknown)
+        for n,q in losses.items():
+            estimated=credit[n]
+            drawn=min(q-estimated,self.pulled[n])
+            counted=min(q-estimated-drawn,self.unbanked[n])
+            self.pulled[n]-=drawn
+            self.unbanked[n]-=counted
+            row=self.receipt['items'].setdefault(n,[0,0,0,0,0])
+            for i,v in enumerate((q,counted,estimated,drawn,q*items.get(n,[0])[0])):
+                row[i]+=v
+
     def observe(self,rows,items,stash,removed=None,strict=False,empty=None,recover=True):
+        if not stash or not self.in_stash:self.deposit_open=False
         now=Counter()
         self.unknown=0
         for n,q,*_ in rows:
@@ -123,6 +145,7 @@ class Session:
             if stash:
                 moved=gains if self.in_stash or strict else gains & (removed or Counter())
                 self.withdrawn.update(moved)
+                self.pulled.update(moved)
                 losses=self.last-now
                 if self.unknown:
                     confirmed=Counter()
@@ -137,9 +160,14 @@ class Session:
                 credit=self.pending & losses
                 self.pending-=credit
                 self.estimated.update(credit)
+                self.record_deposit(losses,credit,items)
+                self.unbanked.update(gains)
                 gains.update(credit)
             else:
                 self.pending &= now
+                self.unbanked.update(gains)
+                self.unbanked &= now
+                self.pulled &= now
             for n,q in gains.items():
                 self.gained[n]+=q
                 value=q*items[n][0]

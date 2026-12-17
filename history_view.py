@@ -7,7 +7,7 @@ from history import clock, rate
 from session import de, compact
 
 class HistoryView:
-    def __init__(self,parent,db,session,state,widgets,palette):
+    def __init__(self,parent,db,session,state,widgets,palette,clear_all,receipt,compare):
         self.db,self.session,self.state=db,session,state
         frame,label,btn,tree,self.icon=widgets
         bg,panel,fg,dim,gold,green=palette
@@ -22,12 +22,17 @@ class HistoryView:
         self.page=parent
         top=frame(parent,bg,fill='x',pady=(0,10))
         self.overview=label(top,'',fg,11,'Segoe UI Semibold',side='left',padx=4)
+        self.clear_button=btn(top,'Clear all history',clear_all)
+        self.clear_button.configure(fg='#ffae9d')
         self.export_button=btn(top,'Export CSV',self.export)
+        self.compare=btn(top,'Compare',compare)
         left=frame(parent,panel,side='left',fill='y')
         right=frame(parent,panel,side='right',fill='both',expand=True,padx=(12,0))
         action=frame(left,panel,side='bottom',pady=8)
+        self.receipt=btn(action,'Last deposit',lambda:receipt(self.key))
         self.delete=btn(action,'Delete',self.remove)
         self.label=btn(action,'Rename',self.rename)
+        for control in (self.receipt,self.label,self.delete):control.config(padx=8)
         self.list=tree(left,[('Session',164),('Time',85),('Div/h',82)])
         self.list.tag_configure('live',foreground=green)
         self.list.bind('<<TreeviewSelect>>',self.select)
@@ -43,7 +48,6 @@ class HistoryView:
         self.chart.bind('<Leave>',lambda _:self.chart.delete('hover'))
         self.table=tree(right,[('Loot breakdown',210),('Qty',70),('Div',92),('Share',78)])
         self.blank=tk.Label(parent,bg=panel,fg=gold,font=('Georgia',15),justify='center',pady=20)
-        self.blank.config(text='Your first run starts with an inventory scan.\nOpen your bag in PoE 2 for two seconds.')
         self.table_empty=tk.Label(self.table,bg=panel,fg=dim,font=('Segoe UI',11),text='No priced gains in this run')
         parent.bind('<Configure>',self.resize)
 
@@ -54,7 +58,7 @@ class HistoryView:
 
     def refresh(self,force=False):
         league=self.state['league']
-        token=(league,self.db.revision,self.session.uid)
+        token=(league,self.db.revision,self.session.uid,self.state['enabled'],self.state.get('finished'))
         if self.league!=league:
             self.league=league
             self.key=None
@@ -65,7 +69,8 @@ class HistoryView:
         self.rows={r['id']:r for r in data}
         seconds=sum(r['seconds'] for r in data)
         gross=sum(r['total'] for r in data)
-        self.overview.config(text=f"{len(data)} {'session' if len(data)==1 else 'sessions'}     /     {clock(seconds)} played     /     {de(gross)} div     /     {de(rate(gross,seconds),2)} div/h overall")
+        self.overview.config(text=f"{len(data)} {'session' if len(data)==1 else 'sessions'}     /     {clock(seconds)} played     /     {de(gross,2)} div     /     {de(rate(gross,seconds),2)} div/h overall")
+        self.clear_button.config(state='normal' if self.db.count() or self.session.first_seen else 'disabled')
         self.export_button.config(state='normal' if data else 'disabled')
         if self.key not in self.rows:self.key=next(iter(self.rows),None)
         ids=tuple(self.rows)
@@ -87,6 +92,9 @@ class HistoryView:
                 self.list.see(self.key)
             self.select()
         else:
+            self.blank.config(text='No sessions saved. Click Start session when ready.' if self.state.get('finished')
+                else 'No sessions yet. Open your bag or enter a map to begin.')
+            self.loaded=None
             self.blank.place(x=0,y=48,relwidth=1,relheight=1,height=-48)
             self.blank.lift()
             self.name.config(text='Session history')
@@ -95,6 +103,7 @@ class HistoryView:
             self.curve=[]
             self.chart.delete('all')
             self.table.delete(*self.table.get_children())
+            self.receipt.config(state='disabled')
             self.delete.config(state='disabled')
             self.label.config(state='disabled')
 
@@ -104,12 +113,13 @@ class HistoryView:
         self.key=selection[0]
         r=self.rows[self.key]
         active=self.key==self.session.uid
+        self.receipt.config(state='normal' if self.db.receipt(self.key) else 'disabled')
         self.delete.config(state='disabled' if active else 'normal')
         self.label.config(state='normal')
-        title=r['label'] or ('Current session' if active else 'Session loot')
+        title=r['label'] or (('Current session' if self.state['enabled'] else 'Paused session') if active else 'Session loot')
         self.name.config(text=title[:24]+('…' if len(title)>24 else ''))
-        self.value.config(text=de(r['total'])+' div    ·    '+de(rate(r['total'],r['seconds']),2)+' div/h')
-        self.date.config(text=datetime.fromtimestamp(r['started']).strftime('%d %b %Y   %H:%M')+'     /     '+clock(r['seconds'])+' active     /     '+self.state['league'])
+        self.value.config(text=de(r['total'],2)+' div    ·    '+de(rate(r['total'],r['seconds']),2)+' div/h')
+        self.date.config(text=datetime.fromtimestamp(r['started']).strftime('%d %b %Y   %H:%M')+'    ·    '+clock(r['seconds'])+' active    ·    '+self.state['league'])
         marker=(self.key,r['seconds'],r['total'])
         if marker==self.loaded:return
         details,self.curve=self.db.detail(self.key)

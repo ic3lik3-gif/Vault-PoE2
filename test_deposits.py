@@ -64,6 +64,7 @@ class Deposits(unittest.TestCase):
         self.send([])
         self.assertEqual(self.s.estimated,{light:1,echo:4})
         self.assertEqual(self.s.estimated,self.s.gained)
+        self.assertEqual(self.s.receipt['items'][echo][:4],[8,0,4,4])
         self.assertAlmostEqual(self.s.maps.runs['MapWharf-123']['total'],20.93)
 
     def test_no_estimate_for_known_withdrawal(self):

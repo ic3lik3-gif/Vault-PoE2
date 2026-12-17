@@ -3,7 +3,7 @@ import ctypes as c
 from ctypes import wintypes as w
 from threading import Thread,Event
 
-ACTIONS={'overlay':'Show / hide overlay','through':'Toggle click-through','pause':'Pause / resume','checkpoint':'Set checkpoint','finish':'Finish / start session'}
+ACTIONS={'overlay':'Show / hide overlay','through':'Toggle click-through','pause':'Pause / resume','checkpoint':'Set checkpoint','finish':'Stop / start session'}
 KEYS={**{f'F{i}':111+i for i in range(1,25)},**{k:ord(k) for k in 'ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789'}}
 MOD={'ALT':1,'CTRL':2,'SHIFT':4}
 u=c.windll.user32
