@@ -21,6 +21,9 @@ class History:
                 id TEXT PRIMARY KEY, league TEXT NOT NULL, started REAL NOT NULL,
                 seconds REAL NOT NULL, total REAL NOT NULL, label TEXT NOT NULL DEFAULT '',
                 details TEXT NOT NULL, curve TEXT NOT NULL)''')
+            self.db.execute('''CREATE TABLE IF NOT EXISTS map_runs (
+                id TEXT, mapkey TEXT, name TEXT, level INTEGER, started REAL, seconds REAL,
+                visits INTEGER, total REAL, items TEXT, PRIMARY KEY (id,mapkey))''')
             self.db.execute('CREATE INDEX IF NOT EXISTS by_league ON runs(league,started DESC)')
         self.revision=0
 
@@ -33,7 +36,14 @@ class History:
                 seconds=excluded.seconds,total=excluded.total,details=excluded.details,curve=excluded.curve''',
                 (session.uid,league,session.first_seen,session.seconds(),session.total(),
                  json.dumps(details),json.dumps(session.curve)))
+            self.db.executemany('INSERT OR REPLACE INTO map_runs VALUES (?,?,?,?,?,?,?,?,?)',
+                ((session.uid,k,r['name'],r['level'],r['started'],session.maps.duration(k),
+                  r['visits'],r['total'],json.dumps(r['items'])) for k,r in session.maps.runs.items()))
         self.revision+=1
+
+    def maps(self,league):
+        return self.db.execute('''SELECT m.* FROM map_runs m JOIN runs r ON r.id=m.id
+            WHERE r.league=? ORDER BY m.started DESC''',(league,)).fetchall()
 
     def list(self,league):
         return self.db.execute('''SELECT id,started,seconds,total,label FROM runs
@@ -48,7 +58,9 @@ class History:
         self.revision+=1
 
     def remove(self,key):
-        with self.db:self.db.execute('DELETE FROM runs WHERE id=?',(key,))
+        with self.db:
+            self.db.execute('DELETE FROM map_runs WHERE id=?',(key,))
+            self.db.execute('DELETE FROM runs WHERE id=?',(key,))
         self.revision+=1
 
     def export(self,league,path):

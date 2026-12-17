@@ -1,3 +1,6 @@
+import maps, preferences, shortcuts
+from collections import Counter
+from history import clock as duration, rate as map_rate
 from history import History
 from history_view import HistoryView
 import sqlite3
@@ -65,7 +68,7 @@ def run():
     history=History(root/'sessions.sqlite3')
     state['last_saved']=0
     def archive():
-        if session.observed is None:return True
+        if session.first_seen is None:return True
         try:
             history.save(state['league'],session)
             state['last_saved']=time.monotonic()
@@ -75,6 +78,7 @@ def run():
             return False
     def close():
         if not archive() and not messagebox.askyesno('Session not saved','Close without saving the latest changes?',default='no'):return
+        keys.stop()
         history.db.close()
         app.destroy()
     app.protocol('WM_DELETE_WINDOW',close)
@@ -89,25 +93,34 @@ def run():
                     gen=state['gen']
                     run_id=state.get('run_id',0)
                     sc=state['scanner']
-                    framepair=capture(cam) if state['enabled'] and sc else None
+                    framepair=capture(cam,scaling) if state['enabled'] and sc else None
                     if framepair is None:
                         if location!='off':events.put(('location',gen,'off'))
                         location='off';invprev=invlast=prev=done=None
                         continue
                     im,inv,stash,front=framepair
+                    scaled=scaling.get("_scaled",False)
                     mode='Game' if front else 'Background'
                     if location!=mode:events.put(('location',gen,mode))
                     location=mode
                     pack=None if state.get('finished') else inventory_grid(inv)
                     if pack is None:
                         invprev=invlast=None
-                        if not stash:events.put(('away',gen,None))
+                        events.put(('away',gen,stash))
                     else:
                         # Require two agreeing reads. Animation outside item stacks is irrelevant.
-                        rr=read_inventory(sc,pack)
+                        rr=read_inventory(sc,pack,scaled)
+                        if prefs.get('currency_only',True):
+                            rr=[r for r in rr if r[0] not in sc.items or sc.items[r[0]][2]=='Currency']
                         mark=(gen,run_id,id(sc),stash,tuple(row[:4] for row in rr))
                         if mark==invprev and mark!=invlast:
-                            events.put(('pack',gen,(rr,stash,run_id)))
+                            snapshot=None
+                            if stash and im is not None and (current:=header(im)):
+                                top,badge=current
+                                sub=page_id(im[top:top+846,20:866])
+                                if sub is not None:
+                                    snapshot=(badge,sub,sc.scan(im,top,sub,scaled=scaled))
+                            events.put(('pack',gen,(rr,stash,run_id,snapshot)))
                             invlast=mark
                         invprev=mark
                     h=header(im) if im is not None else None
@@ -127,7 +140,7 @@ def run():
                         continue
                     sig=(gen,id(sc),sig)
                     if done==sig:continue
-                    rows=sc.scan(im,y,page)
+                    rows=sc.scan(im,y,page,scaled=scaled)
                     events.put(('scan',gen,(b,rows,part.copy(),y,page)))
                     done=sig
                 except Exception as e:
@@ -230,11 +243,11 @@ def run():
     hero.bind('<Configure>',resize_art)
     def responsive(event):
         if event.widget!=app:return
-        compact_mode=event.height<775
+        compact_mode=event.height<775 or prefs.get('compact',False)
         if state.get('compact')==compact_mode:return
         state['compact']=compact_mode
         hero.configure(height=132 if compact_mode else 195)
-        st.configure('Treeview',rowheight=39 if compact_mode else 46)
+        st.configure('Treeview',rowheight=prefs.get('rowheight',39 if compact_mode else 46))
     app.bind('<Configure>',responsive)
     bottom=frame(app,side='bottom',fill='x',padx=21,pady=12)
     def update_task(asset=None):
@@ -273,6 +286,27 @@ def run():
     meter=frame(app,panel,fill='x',padx=25,pady=(8,0))
     pref=root/'overlay.json'
     prefs=read(pref)
+    scaling={'auto_scale':prefs.get('auto_scale',True)}
+    detected=maps.locate()
+    keys=shortcuts.Hotkeys(lambda key:events.put(('shortcut',state['gen'],key)))
+    state['reader']=maps.Tail(prefs.get('logpath') or detected)
+    def track_maps():
+        if not prefs.get('maps',True):return
+        zones=state['reader'].poll()
+        if not u.FindWindowW(None,'Path of Exile 2'):
+            state['zone']=None
+            if session.maps.active:
+                session.maps.leave()
+                archive()
+            return
+        if zones:state['zone']=zones[-1]
+        if state.get('finished') or not state['enabled']:return
+        if not zones and not session.maps.active and state.get('zone') and state['zone'][0].startswith('Map'):
+            zones=[state['zone']]
+        previous=session.maps.active
+        for event in zones:session.area(event)
+        if previous!=session.maps.active:archive()
+
     overlay=tk.Toplevel(app)
     overlay.withdraw()
     overlay.overrideredirect(True)
@@ -290,16 +324,36 @@ def run():
     tile.create_line(15,62,185,62,fill=linecolor)
     tile.create_text(15,77,text='Loot',font=('Segoe UI Semibold',10),anchor='w',fill=dim)
     mini_total=tile.create_text(185,77,anchor='e',font=('Segoe UI Semibold',11),fill=gold)
+    mini_map=tile.create_text(15,100,anchor='w',font=('Segoe UI',10),fill=dim)
+    fonts={i:tile.itemcget(i,'font') for i in tile.find_all() if tile.type(i)=='text'}
+    def style_overlay():
+        zoom=prefs.get('zoom',100)/100
+        ratio=zoom/state.get('zoom',1)
+        state['zoom']=zoom
+        tile.scale('all',0,0,ratio,ratio)
+        for i,font in fonts.items():
+            family,size=app.tk.splitlist(font)
+            tile.itemconfigure(i,font=(family,round(int(size)*zoom)))
+        show=prefs.get('showmap',True) and prefs.get('maps',True)
+        tile.itemconfigure(mini_map,state='normal' if show else 'hidden')
+        width,height=round(200*zoom),round((118 if show else 93)*zoom)
+        x=max(0,min(prefs.get('x',22),app.winfo_screenwidth()-width))
+        y=max(0,min(prefs.get('y',140),app.winfo_screenheight()-height))
+        overlay.geometry(f'{width}x{height}+{x}+{y}')
+        overlay.attributes('-alpha',prefs.get('opacity',97)/100)
+        if overlay.winfo_ismapped():shortcuts.clickthrough(overlay,prefs.get('through',False))
     def drag_start(e):state['drag']=(e.x,e.y)
     def drag(e):
         x,y=state['drag']
-        overlay.geometry(f'+{max(0,min(app.winfo_screenwidth()-200,e.x_root-x))}+{max(0,min(app.winfo_screenheight()-93,e.y_root-y))}')
+        overlay.geometry(f'+{max(0,min(app.winfo_screenwidth()-overlay.winfo_width(),e.x_root-x))}+{max(0,min(app.winfo_screenheight()-overlay.winfo_height(),e.y_root-y))}')
     def remember(*_):
         if overlay.winfo_ismapped():prefs.update(x=overlay.winfo_x(),y=overlay.winfo_y())
         save(pref,prefs)
     def toggle_mini(*_):
         prefs['visible']=not prefs.get('visible',False)
-        if prefs['visible']:overlay.deiconify()
+        if prefs['visible']:
+            overlay.deiconify()
+            shortcuts.clickthrough(overlay,prefs.get('through',False))
         else:overlay.withdraw()
         mini.config(text='Hide overlay' if prefs['visible'] else 'Show overlay')
         remember()
@@ -319,7 +373,7 @@ def run():
             finish.config(text='Finish session',state='disabled')
             status.config(text='Open inventory to start tracking.')
             return
-        if not session.observed:return
+        if not session.first_seen:return
         if not messagebox.askyesno('Finish session','Save this run to History? Click Start session when you’re ready for another run.'):return
         if not archive():return
         session.__init__()
@@ -335,13 +389,15 @@ def run():
     metrics=label(meter,'',fg,10,side='left',padx=5)
     def update_meter():
         if session.started is not None and time.monotonic()-state['last_saved']>=15:archive()
-        finish.config(state='normal' if session.observed or state.get('finished') else 'disabled')
+        finish.config(state='normal' if session.first_seen or state.get('finished') else 'disabled')
         seconds=int(session.seconds())
         clock=f'{seconds//3600:02d}:{seconds//60%60:02d}:{seconds%60:02d}'
         text=de(session.rate(),2)+' div/h' if session.observed and seconds else '— div/h'
         rate.config(text=text)
         tile.itemconfig(activity,fill=green if session.started is not None else gold if session.observed else dim)
-        tile.itemconfig(mini_rate,text=text,font=('Segoe UI Semibold',16 if len(text)<13 else 12))
+        tile.itemconfig(mini_rate,text=text,font=('Segoe UI Semibold',round((16 if len(text)<13 else 12)*state.get('zoom',1))))
+        active=session.maps.active
+        tile.itemconfig(mini_map,text=(session.maps.runs[active]['name'][:17]+'   '+duration(session.maps.duration(active)) if active else 'Waiting for map' if state['enabled'] else 'Paused'))
         tile.itemconfig(mini_total,text=de(session.total())+' div')
         tile.itemconfig(mini_clock,text=clock if session.started is not None else ('Paused' if session.observed else 'Waiting'))
         amount=sum(q*state['items'].get(n,[0])[0] for n,q in session.current.items())
@@ -349,6 +405,7 @@ def run():
         populate()
     def tick():
         app.after(1000,tick)
+        track_maps()
         update_meter()
     bar=frame(app,fill='x',padx=21,pady=(0,8),before=hero)
 
@@ -380,7 +437,7 @@ def run():
         t.configure(yscrollcommand=scrollrange);t.pack(fill='both',expand=True)
         t.tag_configure('alt',background='#162128')
         return t
-    pages_ui={'Stash':stash,'Inventory':tk.Frame(body,bg=panel),'Changes':tk.Frame(body,bg=panel),'History':tk.Frame(body,bg=bg)}
+    pages_ui={'Stash':stash,'Inventory':tk.Frame(body,bg=panel),'Changes':tk.Frame(body,bg=panel),'Maps':tk.Frame(body,bg=panel),'History':tk.Frame(body,bg=bg)}
     tabbuttons={}
     state['page']='Stash'
     def switch(name):
@@ -389,7 +446,7 @@ def run():
             button.configure(bg='#233937' if key==name else bg,fg=gold if key==name else dim)
             if key==name:button.accent.place(relx=0,rely=1,anchor='sw',relwidth=1,height=2)
             else:button.accent.place_forget()
-        if name=='History':
+        if name in ('History','Maps'):
             hero.pack_forget()
             archive()
         elif not hero.winfo_manager():hero.pack(fill='x',padx=25,before=meter)
@@ -436,11 +493,45 @@ def run():
         else:
             t.message.configure(text=msg)
             t.message.place(relx=.5,rely=.58,anchor='center')
+    mapbox=pages_ui['Maps']
+    mapstatus=label(mapbox,'',gold,11,fill='x',padx=15,pady=14)
+    mapdetail=label(mapbox,'',dim,10,side='bottom',fill='x',padx=15,pady=12)
+    maptable=tree(mapbox,[('Map',220),('Level',75),('Visits',75),('Time',110),('Loot (div)',115),('Div/h',110),('Entered',155)])
+    maptable.message=tk.Label(maptable,bg=panel,fg=gold,font=('Georgia',14))
+    maptable.tag_configure('active',foreground=green)
+    def show_map(*_):
+        selection=maptable.selection()
+        loot=state.get('loot',{}).get(selection[0],{}) if selection else {}
+        summary='    •    '.join(f'{de(q,0)} × {n}' for n,(q,v) in sorted(loot.items(),key=lambda i:-i[1][1])[:4])
+        mapdetail.config(text=summary or ('No gains recorded' if selection else 'Select a map to see its most valuable pickups.'))
+    maptable.bind('<<TreeviewSelect>>',show_map)
+    def map_view(force):
+        reader=state['reader'].message if prefs.get('maps',True) else 'Map tracking off'
+        mapstatus.config(text=reader+'     •     '+scaling.get('_display','Waiting for game')+'     •     '+('Inventory baseline set' if session.last is not None else 'Open inventory before mapping'))
+        def values(row,seconds):
+            return (row['level'],row['visits'],duration(seconds),de(row['total']),de(map_rate(row['total'],seconds),2),stamp(row['started']))
+        if force or state.get('map_revision')!=history.revision:
+            state['map_revision']=history.revision
+            state['loot']={}
+            keep=maptable.selection()
+            maptable.delete(*maptable.get_children())
+            for i,r in enumerate(history.maps(state['league'])):
+                key=r['id']+r['mapkey']
+                state['loot'][key]=json.loads(r['items'])
+                maptable.insert('','end',iid=key,text='  '+r['name'],values=values(r,r['seconds']),tags=('alt',) if i%2 else ())
+            if keep and maptable.exists(keep[0]):maptable.selection_set(keep)
+            placeholder(maptable,'Enter a map to start tracking. Check Client.txt in Settings if needed.')
+            show_map()
+        k=session.maps.active
+        if k and maptable.exists(session.uid+k):
+            r=session.maps.runs[k]
+            maptable.item(session.uid+k,text='  ●  '+r['name'],tags=('active',),values=values(r,session.maps.duration(k)))
     def signed(n,quantity=False):
         return ('+' if n>0 else '')+(de(n,0) if quantity else compact(n))
     def populate(force=False):
         page=state['page']
         if page=='Stash':return
+        if page=='Maps':return map_view(force)
         if page=='History':
             history_view.refresh(force)
             return
@@ -460,7 +551,7 @@ def run():
                 q=current[n]
                 bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
             placeholder(bagtable,'Click Start session to track another run.' if state.get('finished') else 'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
-            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Gained and loot cover the full session.' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
+            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Estimated deposits  {de(sum(session.deposited.values()),0)}    •    Withdrawals  {de(sum(session.withdrawn.values()),0)}' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
             return
         markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')
         mode=modes[period.get()]
@@ -661,15 +752,25 @@ def run():
                     if kind=='install' and not state.get('save_failed'):return
                     continue
                 if gen!=state['gen']:continue
+                if kind=='shortcut':
+                    if not app.grab_current():actions[data]()
+                    continue
                 if kind=='location' and state['enabled']:
                     if data=='off':
                         session.suspend()
                         archive()
                         live.config(text='●   Waiting')
                     else:live.config(text='●   '+data)
-                elif kind=='away':session.in_stash=False
+                elif kind=='away':session.in_stash=data
                 elif kind=='pack' and state['enabled'] and not state.get('finished') and data[2]==state.get('run_id',0):
-                    session.observe(data[0],state['items'],data[1])
+                    removed=Counter()
+                    if data[3]:
+                        badge,page,latest=data[3]
+                        old=next((t for t in state['tabs'].values() if t.get('page','')==page and similar(decode(t['badge']),badge)),None)
+                        if old and usable(latest) and all(r[0]!='Unknown' for r in latest):
+                            for n,q,*_ in old['rows']:removed[n]+=q
+                            for n,q,*_ in latest:removed[n]-=q
+                    session.observe(data[0],state['items'],data[1],removed,prefs.get('strict',False))
                     archive()
                     populate()
                 elif kind=='scan' and state['enabled']:
@@ -689,8 +790,38 @@ def run():
         except Exception as e:status.config(text=str(e))
         app.after(300,poll)
     history_view=HistoryView(pages_ui['History'],history,session,state,(frame,label,btn,tree,item_icon),(bg,panel,fg,dim,gold,green))
+    st.configure('TNotebook',background=bg,borderwidth=0)
+    st.configure('TNotebook.Tab',background=linecolor,foreground=dim,padding=(18,9))
+    st.map('TNotebook.Tab',background=[('selected',panel)],foreground=[('selected',gold)])
+    def apply_settings(options):
+        if 'hotkeys' in options:keys.apply(options['hotkeys'])
+        changed=options.get('currency_only',True)!=prefs.get('currency_only',True)
+        if 'currency_only' in options and changed:
+            session.last=None
+            session.current.clear()
+            session.changes=session.changes.__class__()
+            session.observed=None
+            state['run_id']=state.get('run_id',0)+1
+        if 'maps' in options and (options['maps']!=prefs.get('maps',True) or options['logpath']!=(prefs.get('logpath') or detected)):
+            session.maps.leave()
+            session.maps.last=None
+            state.update(reader=maps.Tail(options['logpath'] or detected),zone=None)
+            archive()
+        prefs.update(options)
+        scaling.update(auto_scale=prefs.get('auto_scale',True),_next=0)
+        style_overlay()
+        state['compact']=None
+        responsive(type('Size',(),dict(widget=app,height=app.winfo_height()))())
+        remember()
+        update_meter()
+    actions=dict(overlay=toggle_mini,through=lambda:apply_settings({'through':not prefs.get('through',False)}),
+        checkpoint=checkpoint,pause=pause,finish=reset)
+    btn(bottom,'Settings',lambda:preferences.settings(app,prefs,apply_settings,(bg,panel,fg,dim,gold),detected))
+    style_overlay()
     switch('Stash')
     openleague();poll();tick()
+    try:keys.apply(prefs.get('hotkeys',{}))
+    except ValueError as exc:status.config(text=str(exc))
     threading.Thread(target=watch,daemon=True).start()
     def periodic():
         if state['enabled']:refresh()

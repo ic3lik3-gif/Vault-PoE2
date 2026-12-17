@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.4.0-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.5.0-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.4.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.5.0-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -17,11 +17,21 @@ Use **Search** to filter the selected tab, and click a column heading to change 
 
 ## Inventory and loot per hour
 
-Open your inventory and move the cursor outside the bag for two seconds. The first stable scan sets a baseline. Click **Inventory** for the most recently seen stacks and session gains. Click **Finish session** to save the run. Click **Start session** and open the inventory again when ready. **Pause** suspends capture and the timer. Closing Vault or switching leagues saves the session and starts a fresh one on the next inventory scan.
+Open your inventory and move the cursor outside the bag for two seconds. The first stable scan sets a baseline. Click **Inventory** for the most recently seen stacks and session gains. Click **Finish session** to save the run. Click **Start session** and open the inventory again when ready. **Pause** suspends capture and the timer. Closing Vault or switching leagues saves the session and starts a fresh one on the next inventory scan or detected map entry.
 
 The movable overlay shows the current session’s estimated gross loot in Divine Orbs, the hourly rate, and elapsed time. Drag to move it, right-click to hide it, or use **Show overlay**. Amounts use German formatting, for example 1.234,56. Rates fluctuate most in the first few minutes.
 
 Only recognized stacks with visible quantities in the 12 × 5 bag count. Open the bag before depositing and let it update after depositing. Gains use prices at observation time. Stash totals stay separate. Vault ignores increases during an already observed stash interaction and keeps the highest observed bag quantities between deposits. It cannot reliably distinguish trades, missed transfers, a withdrawal before the first stash scan, or spending from loot. It does not measure net profit, gear, gold or items never shown in the bag. The timer includes time tabbed out. Inventory scans stay in memory.
+
+## Maps and settings
+
+Inventory and earnings default to **Currency only**. Turn this off in **Settings → Tracking** to include other supported exchange stacks. Switching the filter sets a fresh bag baseline and clears change checkpoints. Already recorded gains stay in the session. Stash snapshots keep all supported categories.
+
+**Maps** reads area transitions locally from the game’s Client.txt. Use **Browse** if Vault cannot locate it. Open your bag before the first map and again before depositing. Map time begins when Vault detects entry, excludes hideout breaks and groups re-entry to the same instance within a session. The first complete scan within 90 seconds after returning can still add loot to that map. Select a row for its top pickups. Only visible quantity changes can be attributed. A missed scan, unsupported zone or late pickup can affect the estimate. Session history includes map runs and deleting a session removes its map rows.
+
+Vault compares a visible stash page with its previous snapshot to exclude matching withdrawals on the first scan. Later bag increases while stashing are excluded. **Exclude all gains while the stash is open** also excludes the first scan. The deposit and withdrawal counters estimate quantities moved, not the number of clicks.
+
+Use **Settings → Display** for table density, compact layout, overlay size, opacity, position and click-through. Disable click-through here to drag again. **Hotkeys** are global while Vault is running. All five actions start unassigned. Clear a field and save to remove a binding. Automatic UI scale detection uses the stash and inventory titles. Check the detected size on Maps.
 
 ## Session history
 

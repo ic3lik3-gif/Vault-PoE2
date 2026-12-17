@@ -1,3 +1,4 @@
+from maps import MapRuns
 """Inventory observations and session valuation. All timing uses a monotonic clock."""
 from collections import Counter
 import time, uuid
@@ -54,6 +55,9 @@ class Changes:
 
 class Session:
     def __init__(self):
+        self.maps=MapRuns()
+        self.deposited=Counter()
+        self.withdrawn=Counter()
         self.uid=uuid.uuid4().hex
         self.first_seen=None
         self.curve=[[0,0]]
@@ -68,7 +72,16 @@ class Session:
         self.unknown=0
         self.changes=Changes()
 
+    def area(self,event):
+        self.maps.area(*event)
+        if self.maps.active:
+            if self.first_seen is None:self.first_seen=time.time()
+            if self.started is None:self.started=time.monotonic()
+
     def suspend(self):
+        self.maps.leave()
+        self.maps.last=None
+        self.in_stash=False
         if self.started is not None:
             self.elapsed+=time.monotonic()-self.started
         self.started=None
@@ -77,7 +90,7 @@ class Session:
     def seconds(self):
         return self.elapsed+(time.monotonic()-self.started if self.started is not None else 0)
 
-    def observe(self,rows,items,stash):
+    def observe(self,rows,items,stash,removed=None,strict=False):
         now=Counter()
         self.unknown=0
         for n,q,*_ in rows:
@@ -88,10 +101,19 @@ class Session:
         self.current=now
         if not self.unknown:self.changes.observe(now,self.observed)
         if self.started is None:self.started=time.monotonic()
-        if self.last is not None and not (stash and self.in_stash):
-            for n,q in (now-self.last).items():
+        if self.last is not None:
+            gains=now-self.last
+            if stash:
+                moved=gains if self.in_stash or strict else gains & (removed or Counter())
+                self.withdrawn.update(moved)
+                if not self.unknown:self.deposited.update(self.last-now)
+                gains=gains-moved
+            for n,q in gains.items():
                 self.gained[n]+=q
-                self.earned[n]+=q*items[n][0]
+                value=q*items[n][0]
+                self.earned[n]+=value
+                self.maps.gain(n,q,value)
+        if not self.maps.active and not self.unknown:self.maps.last=None
         # Outside the stash, remember previously seen quantities across missed
         # reads. Deposits establish a lower baseline for the next run.
         if self.last is None or (stash and not self.unknown):
