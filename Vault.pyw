@@ -312,19 +312,47 @@ def run():
     overlay.overrideredirect(True)
     overlay.attributes('-topmost',True)
     overlay.attributes('-alpha',.97)
-    overlay.geometry('200x93+%d+%d'%(max(0,min(prefs.get('x',22),app.winfo_screenwidth()-200)),max(0,min(prefs.get('y',140),app.winfo_screenheight()-93))))
-    tile=tk.Canvas(overlay,bg=bg,highlightthickness=1,highlightbackground='#9c7d4e',cursor='fleur')
+    tile=tk.Canvas(overlay,bg='#0c1318',highlightthickness=0,bd=0,cursor='fleur')
     tile.pack(fill='both',expand=True)
-    tile.create_rectangle(0,0,4,94,fill=gold,outline='')
-    tile.create_polygon(15,15,20,9,25,15,20,21,fill=gold)
-    activity=tile.create_oval(99,12,105,18,fill=dim,outline='')
-    tile.create_text(31,15,text='V A U L T',font=('Segoe UI Semibold',9),anchor='w',fill=gold)
-    mini_clock=tile.create_text(185,15,anchor='e',font=('Segoe UI',9),fill=dim)
-    mini_rate=tile.create_text(14,43,anchor='w',font=('Segoe UI Semibold',16),fill=green)
-    tile.create_line(15,62,185,62,fill=linecolor)
-    tile.create_text(15,77,text='Loot',font=('Segoe UI Semibold',10),anchor='w',fill=dim)
-    mini_total=tile.create_text(185,77,anchor='e',font=('Segoe UI Semibold',11),fill=gold)
-    mini_map=tile.create_text(15,100,anchor='w',font=('Segoe UI',10),fill=dim)
+    # Draw once in logical pixels. Settings scale the complete tile together.
+    pale='#ffe1a6'
+    mint='#75e6c1'
+    muted='#a5b6be'
+    tile.create_rectangle(1,1,237,31,fill='#18242a',outline='')
+    tile.create_rectangle(1,31,237,96,fill='#10191f',outline='')
+    tile.create_line(1,31,237,31,fill='#324047')
+    tile.create_line(14,64,224,64,fill='#223037')
+    tile.create_line(1,96,237,96,fill='#324047',tags='map')
+    # Faceted Vault emblem and inset corner accents.
+    tile.create_polygon(13,16,22,6,31,16,22,26,outline=gold,fill='#433725')
+    tile.create_polygon(17,16,22,10,27,16,22,22,fill=pale)
+    tile.create_polygon(17,16,27,16,22,22,fill='#ae7942')
+    tile.create_text(39,16,text='V A U L T',font=('Segoe UI Semibold',10),anchor='w',fill=gold)
+    activity=tile.create_oval(139,13,145,19,fill=dim,outline='')
+    mini_clock=tile.create_text(224,16,anchor='e',font=('Consolas',11),fill='#d1dce0')
+    for y in (50,47,44):
+        tile.create_oval(15,y,29,y+7,fill='#3c3023',outline=gold)
+    tile.create_text(39,48,text='Loot',font=('Segoe UI Semibold',11),anchor='w',fill='#e8ddc8')
+    mini_total=tile.create_text(224,47,anchor='e',font=('Segoe UI Semibold',16),fill=pale)
+    tile.create_line(15,85,20,79,23,82,30,74,fill=mint,width=2,arrow='last',arrowshape=(5,6,2))
+    tile.create_text(39,80,text='Rate',font=('Segoe UI Semibold',11),anchor='w',fill='#bedbd3')
+    mini_rate=tile.create_text(224,79,anchor='e',font=('Segoe UI Semibold',15),fill=mint)
+    tile.create_oval(16,104,28,116,outline=muted,tags='map')
+    tile.create_polygon(18,114,21,109,26,106,23,111,fill=muted,tags='map')
+    mini_map=tile.create_text(39,110,anchor='w',font=('Segoe UI',10),fill=muted,tags='map')
+    map_time=tile.create_text(224,110,anchor='e',font=('Consolas',10),fill=muted,tags='map')
+    for height,tag in [(124,'tall'),(97,'short')]:
+        tile.create_rectangle(1,1,237,height-1,outline='#66563f',tags=tag)
+        for x,dx in [(1,1),(237,-1)]:
+            for y,dy in [(1,1),(height-1,-1)]:
+                tile.create_line(x+10*dx,y,x,y,x,y+7*dy,fill=gold,tags=tag)
+    def fit_value(item,value,size):
+        zoom=state.get('zoom',1)
+        tile.itemconfigure(item,text=value)
+        for points in range(size,6,-1):
+            tile.itemconfigure(item,font=('Segoe UI Semibold',round(points*zoom)))
+            box=tile.bbox(item)
+            if box and box[2]-box[0]<=146*zoom:break
     fonts={i:tile.itemcget(i,'font') for i in tile.find_all() if tile.type(i)=='text'}
     def style_overlay():
         zoom=prefs.get('zoom',100)/100
@@ -335,8 +363,9 @@ def run():
             family,size=app.tk.splitlist(font)
             tile.itemconfigure(i,font=(family,round(int(size)*zoom)))
         show=prefs.get('showmap',True) and prefs.get('maps',True)
-        tile.itemconfigure(mini_map,state='normal' if show else 'hidden')
-        width,height=round(200*zoom),round((118 if show else 93)*zoom)
+        for tag,visible in [('map',show),('tall',show),('short',not show)]:
+            tile.itemconfigure(tag,state='normal' if visible else 'hidden')
+        width,height=round(238*zoom),round((124 if show else 97)*zoom)
         x=max(0,min(prefs.get('x',22),app.winfo_screenwidth()-width))
         y=max(0,min(prefs.get('y',140),app.winfo_screenheight()-height))
         overlay.geometry(f'{width}x{height}+{x}+{y}')
@@ -395,13 +424,19 @@ def run():
         text=de(session.rate(),2)+' div/h' if session.observed and seconds else '— div/h'
         rate.config(text=text)
         tile.itemconfig(activity,fill=green if session.started is not None else gold if session.observed else dim)
-        tile.itemconfig(mini_rate,text=text,font=('Segoe UI Semibold',round((16 if len(text)<13 else 12)*state.get('zoom',1))))
+        fit_value(mini_rate,text,15)
+        fit_value(mini_total,de(session.total(),2)+' div',16)
         active=session.maps.active
-        tile.itemconfig(mini_map,text=(session.maps.runs[active]['name'][:17]+'   '+duration(session.maps.duration(active)) if active else 'Waiting for map' if state['enabled'] else 'Paused'))
-        tile.itemconfig(mini_total,text=de(session.total())+' div')
+        name=session.maps.runs[active]['name'] if active else 'Waiting for map' if state['enabled'] else 'Paused'
+        tile.itemconfig(mini_map,text=name)
+        if active and tile.bbox(mini_map):
+            while len(name)>1 and tile.bbox(mini_map)[2]>157*state['zoom']:
+                name=name[:-1]
+                tile.itemconfig(mini_map,text=name.rstrip()+'…')
+        tile.itemconfig(map_time,text=duration(session.maps.duration(active)) if active else '')
         tile.itemconfig(mini_clock,text=clock if session.started is not None else ('Paused' if session.observed else 'Waiting'))
         amount=sum(q*state['items'].get(n,[0])[0] for n,q in session.current.items())
-        metrics.config(text=(f'{clock}     •     Loot  {de(session.total())} div     •     Bag  {de(amount)} div' if session.observed else 'Session saved' if state.get('finished') else 'Open inventory for two seconds to start tracking'))
+        metrics.config(text=(f'{clock}     •     Loot  {de(session.total(),2)} div     •     Bag  {de(amount)} div' if session.observed else 'Session saved' if state.get('finished') else 'Open inventory for two seconds to start tracking'))
         populate()
     def tick():
         app.after(1000,tick)
