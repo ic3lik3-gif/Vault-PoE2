@@ -67,6 +67,15 @@ def run():
     session=Session()
     history=History(root/'sessions.sqlite3')
     state['last_saved']=0
+    def diagnostic(message):
+        path=root/'scans.log'
+        try:
+            if path.exists() and path.stat().st_size>128*1024:
+                path.replace(root/'scans.previous.log')
+            with path.open('a',encoding='utf8') as log:
+                log.write(datetime.now().isoformat(timespec='seconds')+' '+message+'\n')
+        except OSError:pass
+    diagnostic('Vault '+updater.VERSION)
     def archive():
         if session.first_seen is None:return True
         try:
@@ -85,6 +94,8 @@ def run():
     def watch():
         reads=BagReads()
         location=None
+        misses=0
+        panels_seen=None
         prev=done=None
         with mss.MSS() as cam:
             while True:
@@ -95,15 +106,22 @@ def run():
                     sc=state['scanner']
                     framepair=capture(cam,scaling) if state['enabled'] and sc else None
                     if framepair is None:
+                        misses+=1
+                        if misses<4:continue
                         if location!='off':events.put(('location',gen,'off'))
                         location='off';reads=BagReads();prev=done=None
                         continue
+                    misses=0
                     im,inv,stash,front=framepair
                     scaled=scaling.get("_scaled",False)
                     mode='Game' if front else 'Background'
                     if location!=mode:events.put(('location',gen,mode))
                     location=mode
                     pack=None if state.get('finished') else inventory_grid(inv)
+                    flags=(stash,pack is not None,pack is not None and scaling.get('_hover',False))
+                    if flags!=panels_seen:
+                        panels_seen=flags
+                        events.put(('panels',gen,flags))
                     batches=[]
                     if pack is None:
                         reads=BagReads()
@@ -154,9 +172,10 @@ def run():
     head=frame(app,fill='x',padx=23,pady=15)
     logo=tk.Canvas(head,width=40,height=40,bg=bg,highlightthickness=0)
     logo.pack(side='left')
-    for radius in (18,13):
+    for radius in (19,14):
         logo.create_polygon(20,20-radius,20+radius,20,20,20+radius,20-radius,20,outline=gold,width=1,fill='')
     logo.create_polygon(20,10,26,20,20,30,14,20,fill=gold)
+    logo.create_polygon(14,20,20,30,26,20,fill='#ab7741')
     label(head,'V A U L T',gold,19,'Georgia',side='left',padx=(10,18))
     label(head,'PATH OF EXILE  2',dim,9,'Segoe UI Semibold',side='left')
     def pause():
@@ -215,7 +234,17 @@ def run():
     hero=tk.Canvas(app,bg=bg,height=195,highlightthickness=0)
     hero.pack(fill='x',padx=25)
     art=Image.open(here/'vault-art.png').convert('RGB')
-    state.update(amount='0,000',exchange='Waiting for prices',stats='',images={},sort='Total div',reverse=True)
+    state.update(amount='0,00',divines=0,stats='',images={},sort='Total div',reverse=True)
+    exchange_buttons={}
+    def set_currency(name):
+        prefs['exchange']=name
+        remember()
+        draw()
+    for currency in ('Exalted','Chaos'):
+        exchange_buttons[currency]=tk.Button(hero,text=currency,command=lambda n=currency:set_currency(n),
+            cursor='hand2',bd=0,relief='flat',font=('Segoe UI Semibold',10),highlightthickness=0,
+            activebackground='#ad895b',activeforeground=bg,takefocus=True)
+
     def draw(*_):
         w,h=hero.winfo_width(),hero.winfo_height()
         if w<10 or h<10:return
@@ -231,12 +260,37 @@ def run():
         def txt(x,y,text,font,color):
             return hero.create_text(x,y,text=text,font=font,fill=color,anchor='w')
         small=h<155
-        txt(30,22 if small else 31,'E S T I M A T E D   S T A S H   V A L U E',('Segoe UI Semibold',9),gold)
-        n=txt(27,57 if small else 79,state['amount'],('Georgia',27 if small else 35),fg)
-        txt(hero.bbox(n)[2]+9,62 if small else 87,'Divine Orbs',('Georgia',15),gold)
-        txt(30,90 if small else 123,state['exchange'],('Segoe UI',12),fg)
-        hero.create_line(31,145,332,145,fill='#665236')
-        txt(30,114 if small else 168,state['stats'],('Segoe UI Semibold',10),'#c4d2d1')
+        currency=prefs.get('exchange','Exalted')
+        if currency not in exchange_buttons:currency='Exalted'
+        orb=currency+' Orb'
+        prices=state.get('items',{})
+        unit=prices.get(orb,[0])[0]
+        exchange='≈  '+de(state['divines']/unit,2) if unit>0 else 'Price unavailable'
+        txt(26,18 if small else 27,'S T A S H   V A L U E',('Segoe UI Semibold',10),gold)
+        y=49 if small else 72
+        n=txt(23,y,state['amount'],('Georgia',25 if small else 34),'#fff4dd')
+        x=hero.bbox(n)[2]+10
+        icon=item_icon('Divine Orb') if prices else ''
+        if icon:
+            hero.create_image(x,y+1,image=icon,anchor='w')
+            x+=39
+        txt(x,y+3,'Divine Orbs',('Georgia',14 if small else 17),gold)
+        ey=84 if small else 122
+        orb_icon=item_icon(orb) if prices and not small else ''
+        if orb_icon:hero.create_image(41,ey,image=orb_icon)
+        number=txt(64 if orb_icon else 26,ey,exchange,('Segoe UI Semibold',13 if small else 15),fg)
+        ex=max(186 if orb_icon else 169,hero.bbox(number)[2]+12)
+        hero.create_rectangle(ex-1,ey-15,ex+166,ey+15,fill='#6d5b3e',outline='')
+        for i,(name,button) in enumerate(exchange_buttons.items()):
+            selected=name==currency
+            button.configure(bg=gold if selected else '#142228',fg='#171916' if selected else '#cfdbdd',
+                             relief='sunken' if selected else 'flat')
+            hero.create_window(ex+i*83,ey,window=button,width=82,height=28,anchor='w')
+        sy=115 if small else 167
+        rule=103 if small else sy-18
+        hero.create_line(27,rule,ex+166,rule,fill='#61513b')
+        hero.create_oval(27,sy-3,33,sy+3,fill=green if state.get('tabs') else dim,outline='')
+        txt(42,sy,state['stats'],('Segoe UI Semibold',10),'#c4d2d1')
     def resize_art(event):
         if state.get('resize_job'):app.after_cancel(state['resize_job'])
         state['resize_job']=app.after(70,draw)
@@ -414,8 +468,27 @@ def run():
         status.config(text='Session saved. Click Start session for a new run.')
     finish=btn(meter,'Finish session',reset)
 
+    tk.Frame(meter,bg=green,width=3).pack(side='left',fill='y',pady=6)
     rate=label(meter,'',green,13,'Segoe UI Semibold',side='left',padx=14,pady=8)
     metrics=label(meter,'',fg,10,side='left',padx=5)
+    trend=tk.Canvas(meter,bg=panel,height=38,highlightthickness=0,bd=0)
+    trend.pack(side='left',fill='both',expand=True,padx=(12,16),pady=4)
+    def draw_trend(*_):
+        w,h=trend.winfo_width(),trend.winfo_height()
+        trend.delete('all')
+        if w<132 or h<20 or session.total()<=0:return
+        # Keep the last earnings sample for each screen column.
+        end=max(1,session.seconds())
+        peak=session.total()
+        points={round(4+(w-10)*min(1,x/end)):round(h-6-(h-12)*v/peak) for x,v in session.curve}
+        points[w-5]=6
+        path=[4,h-6]
+        for x,y in points.items():path.extend((x,path[-1],x,y))
+        trend.create_polygon(*path,w-5,h-5,4,h-5,fill='#18312f',outline='')
+        trend.create_line(4,h-5,w-5,h-5,fill='#284740')
+        trend.create_line(*path,fill='#5bc9b2',width=1.5)
+        trend.create_oval(w-8,3,w-2,9,fill=green,outline='')
+    trend.bind('<Configure>',draw_trend)
     def update_meter():
         if session.started is not None and time.monotonic()-state['last_saved']>=15:archive()
         finish.config(state='normal' if session.first_seen or state.get('finished') else 'disabled')
@@ -424,7 +497,7 @@ def run():
         text=de(session.rate(),2)+' div/h' if session.observed and seconds else '— div/h'
         rate.config(text=text)
         tile.itemconfig(activity,fill=green if session.started is not None else gold if session.observed else dim)
-        fit_value(mini_rate,text,15)
+        fit_value(mini_rate,'Open bag' if session.last is None and state['enabled'] and not state.get('finished') else text,15)
         fit_value(mini_total,de(session.total(),2)+' div',16)
         active=session.maps.active
         name=session.maps.runs[active]['name'] if active else 'Waiting for map' if state['enabled'] else 'Paused'
@@ -437,6 +510,7 @@ def run():
         tile.itemconfig(mini_clock,text=clock if session.started is not None else ('Paused' if session.observed else 'Waiting'))
         amount=sum(q*state['items'].get(n,[0])[0] for n,q in session.current.items())
         metrics.config(text=(f'{clock}     •     Loot  {de(session.total(),2)} div     •     Bag  {de(amount)} div' if session.observed else 'Session saved' if state.get('finished') else 'Open inventory for two seconds to start tracking'))
+        draw_trend()
         populate()
     def tick():
         app.after(1000,tick)
@@ -586,7 +660,8 @@ def run():
                 q=current[n]
                 bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n],0),compact(session.earned[n])),tags=('alt',) if j%2 else ())
             placeholder(bagtable,'Click Start session to track another run.' if state.get('finished') else 'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
-            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Deposited  {de(sum(q*price(n) for n,q in session.deposited.items()))} div    •    Transfers are separate from loot' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
+            reason='First-map deposits estimated' if session.estimated else 'Awaiting first deposit' if session.pending else 'Transfers separate from loot'
+            baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Deposited  {de(sum(q*price(n) for n,q in session.deposited.items()))} div    •    {reason}' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
             return
         markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')
         mode=modes[period.get()]
@@ -643,12 +718,15 @@ def run():
                 try:(root/(k+'.png')).unlink(missing_ok=True)
                 except OSError:status.config(text='Tabs cleared. Some saved images could not be removed. Capture paused.')
 
-    clearbar=frame(sidebar,panel,side='bottom',pady=(0,12))
+    clearbar=frame(sidebar,panel,side='bottom',pady=10)
     clearbtn=btn(clearbar,'Forget all',forget_all)
     clearbtn.configure(fg='#f2a799')
-    controls=frame(sidebar,panel,side='bottom',pady=10)
-    btn(controls,'Forget',forget);btn(controls,'Rename',rename)
-    nav=tree(sidebar,[('Tab',166),('Div',82)])
+    for button in (clearbtn,btn(clearbar,'Forget',forget),btn(clearbar,'Rename',rename)):
+        button.configure(padx=8,font=('Segoe UI Semibold',9))
+    sidehead=frame(sidebar,panel,fill='x',padx=14,pady=12)
+    label(sidehead,'Stash tabs',gold,13,'Segoe UI Semibold',side='left',pady=8)
+    tabcount=label(sidehead,'',dim,10,'Segoe UI Semibold',side='right',pady=8)
+    nav=tree(sidebar,[('Tab',180),('Div',78)])
     line=frame(right,panel,fill='x',padx=12,pady=12)
     title=label(line,'',fg,13,'Segoe UI Semibold',side='left',padx=5)
     def review():
@@ -731,9 +809,9 @@ def run():
         if state['active'] not in tabs:state['active']=None
         items=state['items']=state['scanner'].items if state['scanner'] else {}
         allrows=[r for t in tabs.values() for r in t['rows']]
-        v=value(allrows,items);ex=items.get('Exalted Orb',[0])[0]
+        v=value(allrows,items)
         priced=sum(r[0] in items for r in allrows)
-        state.update(amount=de(v),exchange=f'≈  {de(v/ex,2)} Exalted Orbs' if ex else 'Exchange rate unavailable',stats=f"{len(tabs)} saved {'tab' if len(tabs)==1 else 'tabs'}     ·     {priced} priced stacks     ·     {len(allrows)-priced} unpriced")
+        state.update(amount=de(v,2),divines=v,stats=f"{len(tabs)} saved {'tab' if len(tabs)==1 else 'tabs'}     ·     {priced} priced stacks     ·     {len(allrows)-priced} unpriced")
         draw()
         market.config(text='poe.ninja    ·    '+(stamp(read(cache(state['league']))['when']) if items else 'Waiting for prices'))
         for k in nav.get_children():
@@ -749,6 +827,7 @@ def run():
             opts=dict(text='  '+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),tags=('alt',) if i%2 else ())
             if nav.exists(k):nav.item(k,**opts)
             else:nav.insert('','end',iid=k,**opts)
+        tabcount.config(text=str(len(tabs))+' saved')
         clearbtn.configure(state='normal' if tabs else 'disabled')
         if tabs:
             selected=state['active'] or next(iter(tabs))
@@ -790,7 +869,10 @@ def run():
                 if kind=='shortcut':
                     if not app.grab_current():actions[data]()
                     continue
-                if kind=='location' and state['enabled']:
+                if kind=='panels':
+                    diagnostic('stash=%d bag=%d hover=%d'%data)
+                elif kind=='location' and state['enabled']:
+                    diagnostic('capture='+data)
                     if data=='off':
                         session.suspend()
                         archive()
@@ -805,7 +887,11 @@ def run():
                         if old and usable(latest) and all(r[0]!='Unknown' for r in latest):
                             for n,q,*_ in old['rows']:removed[n]+=q
                             for n,q,*_ in latest:removed[n]-=q
-                    session.observe(data[0],state['items'],data[1],removed,prefs.get('strict',False),data[4])
+                    baseline=session.last is None
+                    session.observe(data[0],state['items'],data[1],removed,prefs.get('strict',False),data[4],prefs.get('recover',True))
+                    diagnostic('baseline=%d stacks=%d unknown=%d deposits=%d withdrawals=%d gains=%d estimated=%d'%(
+                        baseline,len(data[0]),session.unknown,sum(session.deposited.values()),
+                        sum(session.withdrawn.values()),sum(session.gained.values()),sum(session.estimated.values())))
                     archive()
                     populate()
                 elif kind=='scan' and state['enabled']:
@@ -833,6 +919,7 @@ def run():
         changed=options.get('basic_only',False)!=prefs.get('basic_only',False)
         if 'basic_only' in options and changed:
             session.last=None
+            session.pending.clear()
             session.current.clear()
             session.changes=session.changes.__class__()
             session.observed=None

@@ -50,3 +50,44 @@ class Deposits(unittest.TestCase):
         self.assertEqual(self.s.deposited,{light:1})
         self.s.observe([],items,True)
         self.assertEqual(self.s.deposited,{light:1,echo:4})
+
+    def test_mid_map_start(self):
+        self.s.area(('MapWharf',79,123))
+        self.s.area(('HideoutCanal',60,1))
+        self.send(rows)
+        self.send(rows)
+        self.assertEqual(self.s.total(),0)
+        self.send(rows[1:])
+        self.send([])
+        self.send(rows)
+        self.send(rows)
+        self.send([])
+        self.assertEqual(self.s.estimated,{light:1,echo:4})
+        self.assertEqual(self.s.estimated,self.s.gained)
+        self.assertAlmostEqual(self.s.maps.runs['MapWharf-123']['total'],20.93)
+
+    def test_no_estimate_for_known_withdrawal(self):
+        from collections import Counter
+        self.s.area(('MapWharf',79,123))
+        self.s.observe(rows,items,True,Counter({echo:4}))
+        self.s.observe([],items,True)
+        self.assertEqual(self.s.gained,{light:1})
+
+    def test_no_estimate_after_next_map(self):
+        self.s.area(('MapWharf',79,123))
+        self.s.observe(rows,items,False)
+        self.s.area(('MapCenotes',79,456))
+        self.s.observe([],items,True)
+        self.assertFalse(self.s.gained)
+
+    def test_no_estimate_when_disabled(self):
+        self.s.area(('MapWharf',79,123))
+        self.s.observe(rows,items,True,recover=False)
+        self.s.observe([],items,True,recover=False)
+        self.assertFalse(self.s.gained)
+
+    def test_no_estimate_for_existing_baseline(self):
+        self.s.observe(rows,items,False)
+        self.s.area(('MapWharf',79,123))
+        self.s.observe([],items,True)
+        self.assertFalse(self.s.gained)

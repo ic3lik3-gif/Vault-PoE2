@@ -56,6 +56,9 @@ class Changes:
 class Session:
     def __init__(self):
         self.maps=MapRuns()
+        self.pending=Counter()
+        self.pending_map=None
+        self.estimated=Counter()
         self.slots={}
         self.deposited=Counter()
         self.withdrawn=Counter()
@@ -75,11 +78,15 @@ class Session:
 
     def area(self,event):
         self.maps.area(*event)
+        if self.maps.active and self.maps.active!=self.pending_map:
+            self.pending.clear()
+            self.in_stash=False
         if self.maps.active:
             if self.first_seen is None:self.first_seen=time.time()
             if self.started is None:self.started=time.monotonic()
 
     def suspend(self):
+        self.pending.clear()
         self.maps.leave()
         self.maps.last=None
         self.in_stash=False
@@ -91,17 +98,26 @@ class Session:
     def seconds(self):
         return self.elapsed+(time.monotonic()-self.started if self.started is not None else 0)
 
-    def observe(self,rows,items,stash,removed=None,strict=False,empty=None):
+    def observe(self,rows,items,stash,removed=None,strict=False,empty=None,recover=True):
         now=Counter()
         self.unknown=0
         for n,q,*_ in rows:
             if n in items:now[n]+=q
             else:self.unknown+=1
+        first=self.observed is None and not self.changes.base
         self.observed=time.time()
         if self.first_seen is None:self.first_seen=self.observed
         self.current=now
         if not self.unknown:self.changes.observe(now,self.observed)
         if self.started is None:self.started=time.monotonic()
+        # With no pre-map baseline, only credit starting quantities once they
+        # actually leave the bag at the stash during this map's return window.
+        key=self.maps.recent()
+        if strict or not recover or self.pending_map!=key:
+            self.pending.clear()
+        if self.last is None and first and key and recover and not strict:
+            self.pending_map=key
+            self.pending=now-(+(removed or Counter()))
         if self.last is not None:
             gains=now-self.last
             if stash:
@@ -116,12 +132,20 @@ class Session:
                     self.last-=losses
                 self.deposited.update(losses)
                 gains=gains-moved
+                # Consume confirmed withdrawals first. Never credit them on redeposit.
+                self.pending-=moved
+                credit=self.pending & losses
+                self.pending-=credit
+                self.estimated.update(credit)
+                gains.update(credit)
+            else:
+                self.pending &= now
             for n,q in gains.items():
                 self.gained[n]+=q
                 value=q*items[n][0]
                 self.earned[n]+=value
                 self.maps.gain(n,q,value)
-        if not self.maps.active and not self.unknown:self.maps.last=None
+        if not self.maps.active and not self.unknown and not self.pending:self.maps.last=None
         # Outside the stash, remember previously seen quantities across missed
         # reads. Deposits establish a lower baseline for the next run.
         if self.last is None or (stash and not self.unknown):

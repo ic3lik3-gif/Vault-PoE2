@@ -85,9 +85,13 @@ class MapRuns:
     def duration(self,k):
         return self.runs[k]['seconds']+(max(0,time.monotonic()-self.entered) if k==self.active else 0)
 
-    def gain(self,name,qty,value):
+    def recent(self):
         k=self.active
         if not k and self.last and time.monotonic()-self.returned<=90:k=self.last
+        return k
+
+    def gain(self,name,qty,value):
+        k=self.recent()
         if k:
             r=self.runs[k]
             r['total']+=value
