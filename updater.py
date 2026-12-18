@@ -3,7 +3,7 @@ import hashlib, os, re, subprocess, tempfile, shutil
 from pathlib import Path
 import requests
 
-VERSION = '1.6.2'
+VERSION = '1.6.3'
 REPO = 'ic3lik3-gif/Vault-PoE2'
 API = 'https://api.github.com/repos/' + REPO + '/releases'
 RELEASES = 'https://github.com/' + REPO + '/releases/latest'
@@ -66,3 +66,10 @@ def download(asset,progress):
     except Exception:
         file.unlink(missing_ok=True)
         raise
+
+
+def install(file):
+    # The user selected install and restart. Inno handles the relaunch after success.
+    log=file.with_name('install.log')
+    return subprocess.Popen([str(file),'/VERYSILENT','/SUPPRESSMSGBOXES','/SP-',
+        '/NORESTART','/VAULTUPDATE=1','/LOG='+str(log)],creationflags=subprocess.CREATE_NO_WINDOW)

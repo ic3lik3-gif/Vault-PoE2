@@ -1,3 +1,4 @@
+from timeline import Timeline
 from stash_summary import summarize
 from insights import Insights
 import maps, preferences, shortcuts
@@ -7,7 +8,7 @@ from history import History
 from history_view import HistoryView
 import sqlite3
 from session import Session, de, compact
-import updater, subprocess, webbrowser
+import updater
 from PIL import ImageOps
 from vision import *
 import tkinter as tk
@@ -309,23 +310,31 @@ def run():
         threading.Thread(target=worker,daemon=True).start()
     def update_result(kind,data):
         if kind=='progress':
-            updatebtn.config(text=f'Downloading  {data}%');return
-        updatebtn.config(state='normal',text='Check for updates')
+            updatebtn.config(text=f'Downloading  {data}%')
+            return
+        updatebtn.config(state='normal',text='Check for updates',command=update_task)
         if kind=='version':
             if not data:
-                messagebox.showinfo('Vault updates','You have the latest version of Vault ('+updater.VERSION+').')
-            elif messagebox.askyesno('Update Vault',f'Version {data[0]} is available on GitHub. Download and install it now?\n\nVault will restart. Your saved tabs will stay on this PC.'):
-                update_task(data[1])
+                updatebtn.config(text='Up to date')
+                app.after(5000,lambda:updatebtn.config(text='Check for updates') if updatebtn.cget('text')=='Up to date' else None)
+            else:
+                version,asset=data
+                updatebtn.config(text=f'Install {version} & restart',command=lambda:update_task(asset))
         elif kind=='install':
-            state['save_failed']=not archive()
-            if state['save_failed']:
-                messagebox.showerror('Update paused','Could not save your session. Check disk space and try again.')
+            if not archive():
+                status.config(text='Update paused. Could not save the session.')
                 return
-            subprocess.Popen([str(data),'/SILENT','/NORESTART','/VAULTUPDATE=1'])
+            try:updater.install(data)
+            except OSError:
+                status.config(text='Windows could not start the installer.')
+                return
+            keys.stop()
             history.db.close()
             app.destroy()
-        elif messagebox.askyesno('Vault updates',data+'\n\nOpen the private GitHub release page?'):
-            webbrowser.open(updater.RELEASES)
+            return True
+        else:
+            updatebtn.config(text='Retry update')
+            status.config(text=data)
     updatebtn=btn(bottom,'Check for updates',update_task)
     version_label=label(bottom,'v'+updater.VERSION,dim,10,side='right',padx=12)
     pricebtn=btn(bottom,'Refresh prices',refresh)
@@ -498,7 +507,11 @@ def run():
     def draw_trend(*_):
         w,h=trend.winfo_width(),trend.winfo_height()
         trend.delete('all')
-        if w<132 or h<20 or session_total()<=0:return
+        if w<70 or h<20:return
+        if session.first_seen is None:return
+        trend.create_text(w-4,h/2,text='Chart ↗',fill=dim,font=('Segoe UI Semibold',10),anchor='e')
+        w-=68
+        if w<65 or session_total()<=0:return
         # Keep the last earnings sample for each screen column.
         end=max(1,session.seconds())
         peak=session_total()
@@ -511,7 +524,25 @@ def run():
         trend.create_line(4,h-5,w-5,h-5,fill='#284740')
         trend.create_line(*path,fill='#5bc9b2',width=1.5)
         trend.create_oval(w-8,3,w-2,9,fill=green,outline='')
+    charts={}
+    def open_chart(uid=None):
+        uid=uid or session.uid
+        if uid==session.uid:
+            if session.first_seen is None:
+                status.config(text='Start a session or open a saved chart in History.')
+                return
+            if not archive():return
+        if uid in charts and charts[uid].window.winfo_exists():
+            charts[uid].window.deiconify()
+            charts[uid].window.lift()
+            return
+        view=Timeline(app,history,session,uid,(frame,label,btn,tree),(bg,panel,fg,dim,gold,green))
+        charts[uid]=view
+        view.window.bind('<Destroy>',lambda e:charts.pop(uid,None) if e.widget==view.window else None)
     trend.bind('<Configure>',draw_trend)
+    for control in (rate,trend):
+        control.configure(cursor='hand2')
+        control.bind('<Button-1>',lambda e:open_chart())
     def update_meter():
         if session.started is not None and time.monotonic()-state['last_saved']>=15:archive()
         stopped=state.get('finished',False)
@@ -979,8 +1010,7 @@ def run():
             while not events.empty():
                 kind,gen,data=events.get()
                 if kind in ('version','progress','install','update_error'):
-                    update_result(kind,data)
-                    if kind=='install' and not state.get('save_failed'):return
+                    if update_result(kind,data):return
                     continue
                 if gen!=state['gen']:continue
                 if kind=='shortcut':
@@ -1034,7 +1064,7 @@ def run():
         except Exception as e:status.config(text=str(e))
         app.after(300,poll)
     insights=Insights(app,history,(frame,label,btn,tree,item_icon),(bg,panel,fg,dim,gold,green))
-    history_view=HistoryView(pages_ui['History'],history,session,state,(frame,label,btn,tree,item_icon),(bg,panel,fg,dim,gold,green),clear_history,insights.receipt,compare)
+    history_view=HistoryView(pages_ui['History'],history,session,state,(frame,label,btn,tree,item_icon),(bg,panel,fg,dim,gold,green),clear_history,insights.receipt,compare,open_chart)
     st.configure('TNotebook',background=bg,borderwidth=0)
     st.configure('TNotebook.Tab',background=linecolor,foreground=dim,padding=(18,9))
     st.map('TNotebook.Tab',background=[('selected',panel)],foreground=[('selected',gold)])

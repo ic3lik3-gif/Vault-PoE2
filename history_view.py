@@ -7,7 +7,7 @@ from history import clock, rate
 from session import de, compact
 
 class HistoryView:
-    def __init__(self,parent,db,session,state,widgets,palette,clear_all,receipt,compare):
+    def __init__(self,parent,db,session,state,widgets,palette,clear_all,receipt,compare,open_chart):
         self.db,self.session,self.state=db,session,state
         frame,label,btn,tree,self.icon=widgets
         bg,panel,fg,dim,gold,green=palette
@@ -43,6 +43,8 @@ class HistoryView:
         self.date=label(right,'',dim,10,fill='x',padx=16,pady=(0,5))
         self.chart=tk.Canvas(right,bg=panel,height=128,highlightthickness=0)
         self.chart.pack(fill='x',padx=14,pady=(0,6))
+        self.chart.configure(cursor='hand2')
+        self.chart.bind('<Button-1>',lambda e:open_chart(self.key) if self.key else None)
         self.chart.bind('<Configure>',self.plot)
         self.chart.bind('<Motion>',self.hover)
         self.chart.bind('<Leave>',lambda _:self.chart.delete('hover'))
@@ -154,6 +156,7 @@ class HistoryView:
         y=points[-1]
         c.create_oval(w-4,y-4,w+4,y+4,fill=self.green,outline='')
         c.create_text(7,5,text='CUMULATIVE LOOT    /    DIV',fill=self.dim,font=('Segoe UI Semibold',8),anchor='w')
+        c.create_text(w,5,text='Open chart ↗',fill=self.gold,font=('Segoe UI Semibold',9),anchor='e')
         for f in (0,.5,1):
             c.create_text(6+(w-6)*f,bottom+12,anchor={0:'w',.5:'center',1:'e'}[f],text=clock(r['seconds']*f),fill=self.dim,font=('Segoe UI',9))
 

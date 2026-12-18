@@ -2,16 +2,16 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.2-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.6.3-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.6.2-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.6.3-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
 
 ## Updating Vault
 
-Click **Check for updates** beside the version number. For this private repository, sign in with GitHub CLI or Git Credential Manager using an account with repository access. Vault checks the latest stable GitHub release. When you accept an update, Vault verifies the installer size and SHA-256 against the GitHub asset metadata, installs it in place and reopens. If GitHub access fails, the button offers to open the release page in your browser. The installer remains unsigned.
+Click **Check for updates** beside the version number. For this private repository, sign in with GitHub CLI or Git Credential Manager using an account with repository access. Vault checks the latest stable GitHub release. Checking never restarts Vault. When an update is available, click **Install … & restart** when you are ready to end the current session. Vault shows progress inline, verifies the installer size and SHA-256 against GitHub metadata, saves the session, installs quietly and reopens. Errors checking or downloading appear in the footer. Installation logs are stored beside the downloaded installer under the local VaultPoE2 updates folder. The installer remains unsigned.
 
 Use **Exalted** or **Chaos** next to the converted total to choose the secondary stash currency. Vault remembers your choice. The primary total stays in Divine Orbs. The session strip charts cumulative earnings when there is room.
 
@@ -40,6 +40,12 @@ Use **Settings → Display** for table density, compact layout, overlay size, op
 When Vault starts mid-map without a prior bag reading, it can estimate the first batch from observed deposits during that instance or within 90 seconds of leaving. The Inventory footer flags this estimate. It can include supplies already in your bag, so open your bag before mapping for accurate results. Disable this fallback in Settings → Tracking or enable strict mode. The overlay prompts you to open the bag until a baseline is available. If Vault never sees an item, it cannot recover it from an unseen stash tab.
 
 Local diagnostic files `scans.log` and `scans.previous.log` in the data folder record timestamps, panel visibility and counts for troubleshooting. They rotate at 128 KiB and contain no screenshots or item names.
+
+## Earnings chart
+
+Click **Chart ↗** or the live div/h readout, or click the graph of any session in **History**. The expanded chart follows recorded loot on the active session clock. Drag across the chart to measure any interval, click to pin the value at a point, or select a table row to highlight its range. Right-click or choose **Reset selection** to clear it.
+
+Use **Hourly**, **30 minutes**, **15 minutes**, **5 minutes**, or **Every change**. The last incomplete interval uses its actual duration. Each row gives the start balance, loot gained, total at the end and hourly pace. Every change shows individual observations and the average pace since the session began. Values use stored scan prices. Time reflects when Vault recorded the gain and excludes pauses. Manual corrections have approximate timing.
 
 ## Session history
 
