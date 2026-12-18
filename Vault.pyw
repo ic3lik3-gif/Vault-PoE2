@@ -1,3 +1,4 @@
+import wealth
 from timeline import Timeline
 from stash_summary import summarize
 from insights import Insights
@@ -70,6 +71,7 @@ def run():
     league=tk.StringVar(value=(root/'league.txt').read_text() if (root/'league.txt').exists() else default)
     session=Session()
     history=History(root/'sessions.sqlite3')
+    portfolio=wealth.Wealth(history.db)
     state['last_saved']=0
     def diagnostic(message):
         path=root/'scans.log'
@@ -217,6 +219,7 @@ def run():
         if upgrade(state['tabs']):persist()
         (root/'league.txt').write_text(name)
         data=read(cache(name))
+        state['price_time']=data.get('when')
         if data:state['scanner']=Scanner(data['items'])
         if recover_idols(state['tabs'],state['scanner']):persist()
         render()
@@ -232,6 +235,13 @@ def run():
     hero.pack(fill='x',padx=20)
     art=Image.open(here/'vault-art.png').convert('RGB')
     state.update(amount='0,00',divines=0,stats='',images={},sort='Total div',reverse=True)
+    worth_box=tk.Frame(hero,bg='#101b20',padx=13,pady=8,highlightthickness=1,highlightbackground='#3b4a47')
+    worth_button=tk.Button(worth_box,text='Net worth history   ↗',font=('Segoe UI Semibold',11),fg=gold,bg='#101b20',
+        activeforeground=fg,activebackground='#23343a',bd=0,relief='flat',cursor='hand2',
+        command=lambda:wealth.open_wealth(insights,portfolio,state))
+    worth_button.pack(fill='x')
+    liquid_label=label(worth_box,'',green,10,'Segoe UI Semibold',fill='x',pady=(4,0))
+    stale_label=label(worth_box,'',dim,9,fill='x',pady=(2,0))
     exchange_buttons={}
     def set_currency(name):
         prefs['exchange']=name
@@ -284,6 +294,10 @@ def run():
         rule=103 if small else sy-18
         hero.create_line(27,rule,ex+166,rule,fill='#61513b')
         txt(26,sy,state['stats'],('Segoe UI',10),'#bfcccf')
+        count=len(state.get('stale',()))
+        liquid_label.config(text='Liquid    '+de(state.get('liquid',0),2)+' div')
+        stale_label.config(text=(f'{count} stale   ·   Over 24h old' if count else 'All tabs under 24h' if state.get('summary_count') else 'No tabs scanned'),fg='#ffb277' if count else dim)
+        hero.create_window(w-18,h//2,window=worth_box,anchor='e')
     def resize_art(event):
         if state.get('resize_job'):app.after_cancel(state['resize_job'])
         state['resize_job']=app.after(70,draw)
@@ -576,6 +590,7 @@ def run():
     def tick():
         app.after(1000,tick)
         track_maps()
+        if time.monotonic()>=state.get('worth_check',0):render()
         update_meter()
     body=frame(app,fill='both',expand=True,padx=20,pady=(10,0))
     stash=frame(body,bg,fill='both',expand=True)
@@ -829,6 +844,7 @@ def run():
         bd=0,relief='flat',pady=7,activebackground='#34534e',activeforeground=gold,disabledforeground=dim)
     all_button.pack(fill='x')
     nav=tree(sidebar,[('Tab',180),('Div',78)])
+    nav.tag_configure('stale',foreground='#ffb277')
     line=frame(right,panel,fill='x',padx=12,pady=10)
     title=label(line,'',fg,12,'Segoe UI Semibold',side='left',padx=5)
     def review():
@@ -852,7 +868,7 @@ def run():
     searchbox.pack(side='right',ipady=6,padx=6)
     label(line,'Search',dim,10,side='right',padx=3)
     info=label(right,'',dim,10,side='bottom',fill='x',padx=16,pady=10)
-    columns=[('Item',260),('Qty',70),('Div each',105),('Total div',110),('Match',80)]
+    columns=[('Item',220),('Qty',62),('Div each',92),('Price Δ',97),('Total div',95),('Match',76)]
     rows=tree(right,columns)
     rows.tag_configure('skip',foreground=gold)
     empty=tk.Frame(right,bg=panel)
@@ -890,14 +906,14 @@ def run():
             button.config(state='disabled' if combined else 'normal')
         if combined and state['sort']=='Match':state['sort']='Total div';state['reverse']=True
         if not combined and state['sort']=='Tabs':state['sort']='Total div';state['reverse']=True
-        key=(k,tab['when'],repr(tab['rows']),id(items),query.get(),state['sort'],state['reverse'],tab['name'])
+        key=(k,tab['when'],repr(tab['rows']),id(items),query.get(),state['sort'],state['reverse'],tab['name'],k in state['stale'],state['reference'])
         last=state.get('table_key')
         if key==last and rows.get_children():return
         preserve=last and last[0]==k and key[4:7]==last[4:7]
         scroll=rows.yview()[0] if preserve else 0
         selected=rows.selection() if preserve else ()
         state['table_key']=key
-        title.config(text=tab['name'][:23]+'    ·    '+(de(state['divines'],2) if combined else de(value(tab['rows'],items)))+' div')
+        title.config(fg='#ffb277' if k in state['stale'] else fg,text=tab['name'][:23]+'    ·    '+(de(state['divines'],2) if combined else de(value(tab['rows'],items)))+' div')
         if combined:inspect.pack_forget()
         else:
             if not inspect.winfo_manager():inspect.pack(side='right',padx=4,before=searchbox)
@@ -905,23 +921,28 @@ def run():
         rows.delete(*rows.get_children())
         for i,(n,w) in enumerate(columns):
             heading='Tabs' if combined and n=='Match' else n
-            rows.heading(n if i else '#0',text=heading+(('  ↓' if state['reverse'] else '  ↑') if heading==state['sort'] else ''),command=lambda col=heading:order(col))
+            if n=='Price Δ' and state.get('reference'):
+                age=state['price_time']-state['reference']
+                heading='Δ '+(str(round(age/3600))+'h' if age>=3600 else str(max(1,round(age/60)))+'m')
+            rows.heading(n if i else '#0',text=heading+(('  ↓' if state['reverse'] else '  ↑') if (n if n=='Price Δ' else heading)==state['sort'] else ''),command=lambda col=n if n=='Price Δ' else heading:order(col))
         def sortkey(pair):
             n,q,x,y,score,s=pair[1];p=items.get(n,[0])[0]
-            return {'Item':n.lower(),'Qty':q,'Div each':p,'Total div':p*q,'Match':score,'Tabs':score}[state['sort']]
+            return {'Item':n.lower(),'Qty':q,'Div each':p,'Total div':p*q,'Price Δ':state['price_changes'].get(n,float('-inf') if state['reverse'] else float('inf')),'Match':score,'Tabs':score}[state['sort']]
         results=[(i,r) for i,r in enumerate(tab['rows']) if query.get().strip().casefold() in r[0].casefold()]
         for j,(i,r) in enumerate(sorted(results,key=sortkey,reverse=state['reverse'])):
             n,q,x,y,score,s=r
             price=items.get(n,[None])[0]
             tags=(['alt'] if j%2 else [])+([] if price else ['skip'])
-            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',compact(price*q) if price else '—',de(score,0) if combined else 'Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
+            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',wealth.delta_text(state['price_changes'].get(n)),compact(price*q) if price else '—',de(score,0) if combined else 'Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
         rows.yview_moveto(scroll)
         if selected and rows.exists(selected[0]):rows.selection_set(selected)
         if combined:
             subtotal=value([r for _,r in results],items)
             skipped=f"    ·    {tab['unknown']} unknown stacks excluded" if tab['unknown'] else ''
             info.config(text=f"{len(results)} items    ·    {de(subtotal,2)} div shown{skipped}    ·    Double-click for locations")
+        elif k in state['stale']:info.config(text=f"Stale   ·   Last scan {stamp(tab['when'])}   ·   Open this tab in PoE 2 to refresh.")
         else:info.config(text=f"{len(results)} stacks    •    Scanned {stamp(tab['when'])}    •    Double-click to correct a stack")
+        info.config(fg='#ffb277' if k in state['stale'] else dim)
         if results:empty.place_forget()
         else:
             emptytitle.config(text='No matching stacks' if query.get() else 'No stacks detected')
@@ -934,9 +955,24 @@ def run():
         allrows=[r for t in tabs.values() for r in t['rows']]
         v=value(allrows,items)
         priced=sum(r[0] in items for r in allrows)
+        now=time.time()
+        state['worth_check']=time.monotonic()+60
+        state['stale']=wealth.stale_tabs(tabs,now)
+        state['summary_count']=len(tabs)
+        state['units'],state['liquid']=wealth.balances(allrows,items)
+        quote_key=(state['league'],state.get('price_time'))
+        try:
+            if state.get('quote_key')!=quote_key:
+                state['reference'],state['price_changes']=portfolio.quotes(*quote_key,items)
+                state['quote_key']=quote_key
+            if items:
+                portfolio.record(state['league'],now,v,state['liquid'],len(tabs),len(state['stale']),len(allrows)-priced)
+        except sqlite3.Error:
+            state.update(reference=None,price_changes={},quote_key=None)
+            status.config(text='Could not save net worth history.')
         state.update(amount=de(v,2),divines=v,stats=f"{len(tabs)} saved {'tab' if len(tabs)==1 else 'tabs'}     ·     {priced} priced stacks     ·     {len(allrows)-priced} unpriced")
         draw()
-        market.config(text='poe.ninja    ·    '+(stamp(read(cache(state['league']))['when']) if items else 'Waiting for prices'))
+        market.config(text='poe.ninja    ·    '+(stamp(state['price_time']) if state.get('price_time') else 'Waiting for prices'))
         for k in nav.get_children():
             if k not in tabs:nav.delete(k)
         if not tabs:rows.delete(*rows.get_children())
@@ -947,7 +983,9 @@ def run():
                 pic=Image.fromarray(decode(t['badge'])[:,:,::-1])
                 pic.thumbnail((61,23),Image.Resampling.LANCZOS)
                 nav.images[k]=ImageTk.PhotoImage(pic)
-            opts=dict(text='  '+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),tags=('alt',) if i%2 else ())
+            stale=k in state['stale']
+            opts=dict(text=('  !  ' if stale else '  ')+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),
+                      tags=(('alt',) if i%2 else ())+(('stale',) if stale else ()))
             if nav.exists(k):nav.item(k,**opts)
             else:nav.insert('','end',iid=k,**opts)
         state['summary']=summarize(tabs) if tabs else None
@@ -964,7 +1002,7 @@ def run():
             state.update(combined=False,table_key=None)
             all_button.configure(bg='#233038',fg=fg)
             for button in (rename_button,forget_button):button.config(state='disabled')
-            inspect.config(state='disabled');title.config(text='Stash overview')
+            inspect.config(state='disabled');title.config(text='Stash overview',fg=fg);info.config(fg=dim)
             info.config(text='Vault only values recognized stacks. Equipment is excluded.')
             emptytitle.config(text='Ready for your first scan')
             emptybody.config(text='Open a stash tab in Path of Exile 2 and clear the search.\nMove the cursor off the grid and wait two seconds.')
@@ -1058,6 +1096,7 @@ def run():
                     status.config(text=f"Updated {state['tabs'][k]['name'][:18]}   ·   {len(rr)} stacks")
                 elif kind=='prices':
                     state['scanner']=data
+                    state['price_time']=read(cache(state['league'])).get('when')
                     if recover_idols(state['tabs'],data):persist()
                     render();status.config(text='Exchange prices updated')
                 elif kind=='error':status.config(text=data)
