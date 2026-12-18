@@ -1,3 +1,4 @@
+import confidence
 import ctypes as c,ctypes.wintypes as w, numpy as np,mss,cv2 as cv
 u=c.windll.user32
 u.SetProcessDPIAware()
@@ -404,7 +405,8 @@ def record(tabs,badge,rows,label=None,page=''):
         key=hashlib.sha256(badge.tobytes()+page.encode()).hexdigest()[:14]
         tabs[key]={'badge':encode(badge),'name':label or (page_label(page) if page else next('Tab '+str(i) for i in range(len(tabs)+1,len(tabs)*2+2) if all(t['name']!='Tab '+str(i) for t in tabs.values())))}
     entry=tabs[key]
-    entry.update(rows=rows,when=time.time(),page=page)
+    confidence.update(entry,rows)
+    entry.update(when=time.time(),page=page)
     return key
 def value(rows,items):
     return sum(items[n][0]*q for n,q,*_ in rows if n in items)

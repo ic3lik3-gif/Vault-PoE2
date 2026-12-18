@@ -2,9 +2,9 @@
 
 A Windows stash tracker that reads visible stack counts from the game window and estimates their value in Divine and Exalted Orbs. Vault runs locally and uses exchange prices from [poe.ninja](https://poe.ninja/poe2/economy).
 
-## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.7.3-x64.exe)
+## [Download the Windows installer](https://github.com/ic3lik3-gif/Vault-PoE2/releases/latest/download/Vault-Setup-1.7.4-x64.exe)
 
-1. Close any running copy of Vault. Run **Vault-Setup-1.7.3-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
+1. Close any running copy of Vault. Run **Vault-Setup-1.7.4-x64.exe** and click **Install**. The installer is unsigned and includes Python and the required libraries.
 2. Launch **Vault for PoE 2** from the desktop or Start menu. Check the league, enter its exact trade league name if needed and click **Open**. Allow a few minutes for the first price and icon download.
 3. Leave Vault running or minimized. In PoE 2, clear the stash search, open a tab and move the cursor outside the grid. Hold the tab open for two seconds.
 4. Visit each page separately. Vault remembers Rune, Fragment and Breach sub-tabs independently. Revisit a page after moving items to refresh its snapshot.
@@ -16,6 +16,13 @@ Click **Check for updates** beside the version number. No GitHub sign-in is requ
 Use **Exalted** or **Chaos** next to the converted total to choose the secondary stash currency. Vault remembers your choice. The primary total stays in Divine Orbs. The session strip charts cumulative earnings when there is room.
 
 Choose **All tabs** above the stash list to combine item quantities and values across all saved tabs and sub-tabs for the current league. Search shows a filtered subtotal. Double-click an item for its locations, then double-click a location to open that tab. Unknown stacks stay in their individual snapshots.
+
+### Scan review
+
+Click **Review scans** below the stash table to see warnings across all saved tabs. **Show stack** selects the source row. Double-click it to correct the name or quantity. **Mark reviewed** clears a warning without changing totals. Unknown stacks stay unpriced until corrected or recognized. The Inventory view also highlights weak matches.
+
+Icon similarity below 87% triggers a warning. This score measures image similarity, not the probability of a correct match. Vault compares totals for the same item on the same tab, so splitting or moving stacks within it is fine. It flags fourfold changes with a larger count of at least 10, twofold changes of at least 100 units, and disappearances of 10 or more units or any Divine Orbs. Only usable scans are compared. Legitimate transfers can trigger these checks. Review warnings do not reverse transfers or adjust session earnings.
+
 
 Use **Search** to filter the selected tab, and click a column heading to change the sort order.
 

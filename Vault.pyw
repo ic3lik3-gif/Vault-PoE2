@@ -1,3 +1,4 @@
+import confidence
 import wealth
 from timeline import Timeline
 from stash_summary import summarize
@@ -699,6 +700,7 @@ def run():
     label(bagbar,'Search',dim,10,side='right',padx=6)
     baginfo=label(bag,'',dim,10,side='bottom',fill='x',padx=16,pady=9)
     bagtable=tree(bag,[('Item',235),('In bag',74),('Div each',98),('Bag div',90),('Deposited',98),('Withdrew',96),('Gained',82),('Loot div',99)])
+    bagtable.tag_configure('weak',foreground='#ffb277')
     changesbar=frame(changes,panel,fill='x',padx=10,pady=10)
     modes={'Since last removal':'auto','Last removal':'last','Whole session':'session','Since checkpoint':'manual'}
     period=tk.StringVar(value=next(iter(modes)))
@@ -815,9 +817,12 @@ def run():
             names=[n for n in names if bagsearch.get().casefold().strip() in n.casefold()]
             for j,n in enumerate(sorted(names,key=lambda n:(-current[n]*price(n),-session.earned[n],n))):
                 q=current[n]
-                bagtable.insert('','end',text='  '+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n]+extra[n],0),compact(session.earned[n]+manual[n])),tags=('alt',) if j%2 else ())
+                weak=session.uncertain.get(n)
+                prefix=f'!  {weak:.0%}  ' if weak is not None else '  '
+                bagtable.insert('','end',text=prefix+n,image=item_icon(n),values=(de(q,0),compact(price(n)) if price(n) else '—',compact(q*price(n)),de(session.deposited[n],0),de(session.withdrawn[n],0),de(session.gained[n]+extra[n],0),compact(session.earned[n]+manual[n])),tags=(('weak',) if weak is not None else ())+ (('alt',) if j%2 else ()))
             placeholder(bagtable,'Click Start session to track another run.' if state.get('finished') else 'Open your inventory for two seconds to start.' if not session.observed else 'No matching items' if bagsearch.get() else 'No recognized stacks in your inventory')
             reason='Includes estimated deposits' if session.estimated else 'Awaiting first deposit' if session.pending else 'Transfers separate from loot'
+            if session.uncertain:reason='Weak matches  ·  '+str(len(session.uncertain))
             baginfo.config(text=(f'Last scan  {stamp(session.observed)}    •    {session.unknown} unpriced stacks    •    Deposited  {de(sum(q*price(n) for n,q in session.deposited.items()))} div    •    {reason}' if session.observed else 'Move your cursor off the inventory grid while scanning.'))
             return
         markbtn.configure(state='normal' if session.changes.base is not None and not session.unknown else 'disabled')
@@ -927,10 +932,11 @@ def run():
         if not p.exists():return
         im=cv.imread(str(p))
         tab=state['tabs'][k]
-        for n,q,x,y,score,s in tab['rows']:
+        flagged={r[0] for r in confidence.issues(tab).values()}
+        for idx,(n,q,x,y,score,s) in enumerate(tab['rows']):
             x-=29;y-=tab.get('top',165)+9
-            cv.rectangle(im,(x,y),(x+s,y+s),(170,223,125) if n in state['items'] else (60,120,255),2)
-        win=tk.Toplevel(app);win.title('Scan review  •  Green priced  /  Orange unpriced')
+            cv.rectangle(im,(x,y),(x+s,y+s),(170,223,125) if n in state['items'] and idx not in flagged else (60,120,255),2)
+        win=tk.Toplevel(app);win.title('Scan review  •  Orange needs review or unpriced')
         pic=Image.fromarray(im[:,:,::-1]);pic.thumbnail((780,app.winfo_screenheight()-110))
         win.pic=ImageTk.PhotoImage(pic);tk.Label(win,image=win.pic).pack()
         shortcuts.dark_caption(win)
@@ -940,10 +946,92 @@ def run():
     searchbox=tk.Entry(line,textvariable=query,width=19,bg='#0c1317',fg=fg,insertbackground=gold,highlightthickness=1,highlightbackground=linecolor,highlightcolor=gold,relief='flat',font=('Segoe UI',11))
     searchbox.pack(side='right',ipady=6,padx=6)
     label(line,'Search',dim,10,side='right',padx=3)
-    info=label(right,'',dim,10,side='bottom',fill='x',padx=16,pady=10)
+    footer=frame(right,panel,side='bottom',fill='x',padx=10,pady=5)
+    check_button=btn(footer,'Review scans',lambda:show_checks())
+    check_button.config(fg='#ffb277')
+    info=label(footer,'',dim,10,fill='x',padx=6,pady=5)
     columns=[('Item',220),('Qty',62),('Div each',92),('Price Δ',97),('Total div',95),('Match',76)]
     rows=tree(right,columns)
     rows.tag_configure('skip',foreground=gold)
+    rows.tag_configure('weak',foreground='#ffb277')
+    checks=tk.Frame(right,bg=panel)
+    check_head=frame(checks,panel,fill='x',padx=12,pady=10)
+    btn(check_head,'Back',checks.place_forget)
+    open_check=btn(check_head,'Show stack',lambda:choose_check(False))
+    accept_check=btn(check_head,'Mark reviewed',lambda:choose_check(True))
+    check_title=label(check_head,'Scan review',gold,12,'Segoe UI Semibold',side='left',padx=4)
+    check_note=label(checks,'',dim,10,side='bottom',fill='x',padx=14,pady=10)
+    check_table=tree(checks,[('Item',192),('Tab',103),('Before',70),('Now',70),('Reason',158)])
+    check_table.tag_configure('risk',foreground='#ffb277')
+    check_data={}
+    def refresh_checks():
+        selected=check_table.selection()
+        keep=selected[0] if selected else None
+        check_table.delete(*check_table.get_children())
+        check_data.clear()
+        for key,flags in state['flags'].items():
+            for ident,detail in flags.items():
+                idx,name,before,after,reason=detail
+                uid=key+'|'+ident
+                check_data[uid]=(key,ident,detail)
+                check_table.insert('','end',iid=uid,text='  '+name,image=item_icon(name),
+                    values=(state['tabs'][key]['name'],'—' if before is None else de(before,0),de(after,0),reason),
+                    tags=(('alt',) if len(check_data)%2==0 else ())+ (('risk',) if before is not None else ()))
+        count=len(check_data)
+        check_title.config(text=f'Scan review   ·   {count}')
+        if not count:
+            checks.place_forget()
+            return
+        priority=sorted(check_data,key=lambda uid:check_data[uid][2][2] is None)
+        check_table.set_children('',*priority)
+        chosen=keep if keep in check_data else priority[0]
+        check_table.selection_set(chosen)
+        check_table.see(chosen)
+        explain_check()
+    def explain_check(*_):
+        ids=check_table.selection()
+        if not ids or ids[0] not in check_data:return
+        key,ident,(idx,name,before,after,reason)=check_data[ids[0]]
+        open_check.config(text='Show tab' if idx is None else 'Show stack')
+        accept_check.config(state='disabled' if name=='Unknown' else 'normal')
+        if idx is None:note='This item disappeared. Check the in-game search and reopen the tab to rescan.'
+        elif before is not None:note='Quantities include every stack of this item in the tab. Review transfers before confirming.'
+        elif name=='Unknown':note='Excluded from value. Choose Show stack, then double-click the highlighted row to correct it.'
+        else:note='Icon similarity is below 87%. Check the stack before relying on its value.'
+        check_note.config(text=note)
+    def show_checks():
+        refresh_checks()
+        if check_data:
+            checks.place(x=0,y=0,relwidth=1,relheight=1)
+            checks.lift()
+            check_table.focus_set()
+    def choose_check(confirm):
+        ids=check_table.selection()
+        if not ids or ids[0] not in check_data:return
+        key,ident,detail=check_data[ids[0]]
+        tab=state['tabs'].get(key)
+        if not tab or confidence.issues(tab).get(ident)!=detail:return
+        if confirm:
+            if detail[1]=='Unknown':return
+            confidence.accept(tab,ident)
+            persist()
+            render()
+            return
+        checks.place_forget()
+        query.set('')
+        nav.selection_set(key)
+        nav.see(key)
+        select()
+        if detail[0] is not None:
+            row=str(detail[0])
+            rows.selection_set(row)
+            rows.see(row)
+            rows.focus(row)
+            rows.focus_set()
+    check_table.bind('<<TreeviewSelect>>',explain_check)
+    check_table.bind('<Double-1>',lambda e:choose_check(False))
+    check_table.bind('<Return>',lambda e:choose_check(False))
+    check_table.bind('<Escape>',lambda e:checks.place_forget())
     empty=tk.Frame(right,bg=panel)
     emptytitle=label(empty,'',gold,19,'Georgia',pady=8)
     emptybody=label(empty,'',dim,11,pady=(4,16))
@@ -979,7 +1067,8 @@ def run():
             button.config(state='disabled' if combined else 'normal')
         if combined and state['sort']=='Match':state['sort']='Total div';state['reverse']=True
         if not combined and state['sort']=='Tabs':state['sort']='Total div';state['reverse']=True
-        key=(k,tab['when'],repr(tab['rows']),id(items),query.get(),state['sort'],state['reverse'],tab['name'],k in state['stale'],state['reference'])
+        flagged=state['flag_names'] if combined else {v[0] for v in state['flags'].get(k,{}).values()}
+        key=(k,tab['when'],repr(tab['rows']),id(items),query.get(),state['sort'],state['reverse'],tab['name'],k in state['stale'],state['reference'],frozenset(flagged))
         last=state.get('table_key')
         if key==last and rows.get_children():return
         preserve=last and last[0]==k and key[4:7]==last[4:7]
@@ -1005,8 +1094,9 @@ def run():
         for j,(i,r) in enumerate(sorted(results,key=sortkey,reverse=state['reverse'])):
             n,q,x,y,score,s=r
             price=items.get(n,[None])[0]
-            tags=(['alt'] if j%2 else [])+([] if price else ['skip'])
-            rows.insert('','end',iid=str(i),text='  '+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',wealth.delta_text(state['price_changes'].get(n)),compact(price*q) if price else '—',de(score,0) if combined else 'Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
+            warn=(n if combined else i) in flagged
+            tags=(['weak'] if warn else [])+(['alt'] if j%2 else [])+([] if price else ['skip'])
+            rows.insert('','end',iid=str(i),text=('!  ' if warn else '  ')+n,image=item_icon(n),values=(de(q,0),compact(price) if price else '—',wealth.delta_text(state['price_changes'].get(n)),compact(price*q) if price else '—',de(score,0) if combined else 'Edited' if score<0 else f'{score:.0%}'),tags=tuple(tags))
         rows.yview_moveto(scroll)
         if selected and rows.exists(selected[0]):rows.selection_set(selected)
         if combined:
@@ -1023,6 +1113,14 @@ def run():
             empty.place(relx=.49,rely=.56,anchor='center')
     def render():
         tabs={k:t for k,t in state['tabs'].items() if usable(t['rows']) or any(r[4]<0 for r in t['rows'])}
+        state['flags']={k:confidence.issues(t) for k,t in tabs.items()}
+        state['flag_names']={v[1] for flags in state['flags'].values() for v in flags.values()}
+        count=sum(map(len,state['flags'].values()))
+        if count:
+            check_button.config(text=f'Review scans  ·  {count}')
+            if not check_button.winfo_manager():check_button.pack(side='right',padx=4,before=info)
+        else:check_button.pack_forget()
+        if checks.winfo_manager():refresh_checks()
         if state['active'] not in tabs:state['active']=None
         items=state['items']=state['scanner'].items if state['scanner'] else {}
         allrows=[r for t in tabs.values() for r in t['rows']]
@@ -1056,8 +1154,8 @@ def run():
                 pic.thumbnail((61,23),Image.Resampling.LANCZOS)
                 nav.images[k]=ImageTk.PhotoImage(pic)
             stale=k in state['stale']
-            opts=dict(text=('  !  ' if stale else '  ')+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),
-                      tags=(('alt',) if i%2 else ())+(('stale',) if stale else ()))
+            opts=dict(text=('  !  ' if state['flags'][k] else '  ')+t['name'],image=nav.images[k],values=(de(value(t['rows'],items)),),
+                      tags=(('alt',) if i%2 else ())+(('stale',) if stale or state['flags'][k] else ()))
             if nav.exists(k):nav.item(k,**opts)
             else:nav.insert('','end',iid=k,**opts)
         state['summary']=summarize(tabs) if tabs else None
@@ -1086,6 +1184,8 @@ def run():
     searchbox.bind('<Escape>',lambda e:query.set(''))
 
     nav.bind('<<TreeviewSelect>>',select)
+    nav.bind('<Button-1>',lambda e:checks.place_forget())
+    all_button.bind('<Button-1>',lambda e:checks.place_forget(),add='+')
     def edit(e):
         idx=rows.identify_row(e.y)
         if not idx:return
@@ -1113,7 +1213,12 @@ def run():
         if not n:return
         q=simpledialog.askinteger('Correct quantity','Quantity',initialvalue=r[1],minvalue=0)
         if q is None:return
-        tab['rows'][int(idx)]=[n,q,r[2],r[3],-1,r[5]];persist();render()
+        if state['tabs'].get(state['active']) is not tab or int(idx)>=len(tab['rows']) or tab['rows'][int(idx)]!=r:
+            status.config(text='Scan changed during correction. Select the stack again.')
+            return
+        tab['rows'][int(idx)]=[n,q,r[2],r[3],-1,r[5]]
+        tab.get('check_qty',{}).pop(r[0],None)
+        persist();render()
     rows.bind('<Double-1>',edit)
     def poll():
         try:

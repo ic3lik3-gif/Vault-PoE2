@@ -1,3 +1,4 @@
+import confidence
 from maps import MapRuns
 """Inventory observations and session valuation. All timing uses a monotonic clock."""
 from collections import Counter
@@ -80,6 +81,7 @@ class Session:
         self.earned=Counter()
         self.in_stash=False
         self.observed=None
+        self.uncertain={}
         self.unknown=0
         self.changes=Changes()
 
@@ -125,8 +127,11 @@ class Session:
     def observe(self,rows,items,stash,removed=None,strict=False,empty=None,recover=True):
         if not stash or not self.in_stash:self.deposit_open=False
         now=Counter()
+        self.uncertain={}
         self.unknown=0
-        for n,q,*_ in rows:
+        for n,q,*extra in rows:
+            if n in items and len(extra)>=3 and 0<=extra[2]<confidence.LIMIT:
+                self.uncertain[n]=min(extra[2],self.uncertain.get(n,1))
             if n in items:now[n]+=q
             else:self.unknown+=1
         # A tooltip can hide a stack on the first frame of a stash visit.
