@@ -7,16 +7,10 @@ from tkinter import ttk
 from session import de, compact
 
 DAY=86400
-LIQUID=('Divine Orb','Exalted Orb','Chaos Orb')
+
 
 def stale_tabs(tabs,now):
     return {k for k,t in tabs.items() if now-t['when']>=DAY}
-
-def balances(rows,items):
-    units=dict.fromkeys(LIQUID,0)
-    for n,q,*_ in rows:
-        if n in units:units[n]+=q
-    return units,sum(q*items.get(n,[0])[0] for n,q in units.items())
 
 def delta_text(change):
     if change is None:return '—'
@@ -32,7 +26,7 @@ class Wealth:
         self.db=db
         with db:
             db.execute('''CREATE TABLE IF NOT EXISTS wealth (
-                league TEXT, at REAL, total REAL, liquid REAL, tabs INTEGER,
+                league TEXT, at REAL, total REAL, tabs INTEGER,
                 stale INTEGER, unpriced INTEGER, PRIMARY KEY(league,at))''')
             db.execute('''CREATE TABLE IF NOT EXISTS quotes (
                 league TEXT, at REAL, prices TEXT, PRIMARY KEY(league,at))''')
@@ -51,16 +45,16 @@ class Wealth:
         old=json.loads(row[1])
         return row[0],{n:(v/old[n]-1)*100 for n,v in prices.items() if old.get(n,0)>0}
 
-    def record(self,league,at,total,liquid,tabs,stale,unpriced):
-        prev=self.db.execute('SELECT at,total,liquid,tabs,stale,unpriced FROM wealth WHERE league=? ORDER BY at DESC LIMIT 1',(league,)).fetchone()
+    def record(self,league,at,total,tabs,stale,unpriced):
+        prev=self.db.execute('SELECT at,total,tabs,stale,unpriced FROM wealth WHERE league=? ORDER BY at DESC LIMIT 1',(league,)).fetchone()
         if not prev and not tabs:return
-        data=(round(total,10),round(liquid,10),tabs,stale,unpriced)
+        data=(round(total,10),tabs,stale,unpriced)
         if prev and tuple(prev[1:])==data and at-prev[0]<3600:return
         with self.db:
-            self.db.execute('INSERT OR REPLACE INTO wealth VALUES (?,?,?,?,?,?,?)',(league,at,*data))
+            self.db.execute('INSERT OR REPLACE INTO wealth (league,at,total,tabs,stale,unpriced) VALUES (?,?,?,?,?,?)',(league,at,*data))
 
     def samples(self,league,since=0):
-        return self.db.execute('SELECT * FROM wealth WHERE league=? AND at>=? ORDER BY at',(league,since)).fetchall()
+        return self.db.execute('SELECT league,at,total,tabs,stale,unpriced FROM wealth WHERE league=? AND at>=? ORDER BY at',(league,since)).fetchall()
 
 def stale_count(n):
     return f"{n} stale tab" if n==1 else f"{n} stale tabs"
@@ -76,10 +70,9 @@ def wealth_view(w,head,ui,store,state):
     graph.pack(fill='both',expand=True)
     detail=ui.label(w,'',ui.dim,10,fill='x',padx=8,pady=7)
     foot=ui.frame(w,side='bottom',fill='x',padx=4,pady=(6,0))
-    liquid=ui.label(foot,'',ui.green,10,fill='x')
     note=ui.label(foot,'',ui.dim,10,fill='x',pady=(4,0))
     table=ui.tree(ui.frame(w,ui.panel,fill='both',expand=True),
-        [('Recorded',195),('Worth (div)',120),('Change',115),('Liquid div',112),('Tabs',80),('Stale',84),('Unpriced',102)])
+        [('Recorded',195),('Worth (div)',120),('Change',115),('Tabs',80),('Stale',84),('Unpriced',102)])
     data=[]
     coords=[]
     def focus(i):
@@ -89,7 +82,7 @@ def wealth_view(w,head,ui,store,state):
         x,y=coords[i]
         graph.create_line(x,25,x,graph.winfo_height()-28,fill=ui.gold,dash=(3,3),tags='marker')
         graph.create_oval(x-4,y-4,x+4,y+4,fill=ui.gold,outline='',tags='marker')
-        detail.configure(text=f"{stamp(r['at'])}     ·     Worth  {compact(r['total'])} div     ·     Liquid  {compact(r['liquid'])} div     ·     {stale_count(r['stale'])}")
+        detail.configure(text=f"{stamp(r['at'])}     ·     Worth  {compact(r['total'])} div     ·     {stale_count(r['stale'])}")
     def selected(*_):
         ids=table.selection()
         if data:focus(int(ids[0]) if ids else len(data)-1)
@@ -117,18 +110,15 @@ def wealth_view(w,head,ui,store,state):
             n=peak*i/4
             graph.create_line(left,y(n),right,y(n),fill='#2c3c42',dash=(3,4))
             graph.create_text(left-9,y(n),text=de(n,2),fill=ui.dim,anchor='e')
-        for key,color in [('total',ui.gold),('liquid',ui.green)]:
-            points=[]
-            for r in data:
-                a,b=x(r['at']),y(r[key])
-                if points:points.extend((a,points[-1]))
-                points.extend((a,b))
-                if key=='total':coords.append((a,b))
-            if len(points)>2:graph.create_line(*points,fill=color,width=2)
-            graph.create_oval(a-3,b-3,a+3,b+3,fill=color,outline='')
-        for pos,color,text in [(84,ui.gold,'Net worth'),(197,ui.green,'Liquid')]:
-            graph.create_line(pos,10,pos+18,10,fill=color,width=2)
-            graph.create_text(pos+24,10,text=text,fill=color,anchor='w',font=('Segoe UI Semibold',9))
+        points=[]
+        for r in data:
+            a,b=x(r['at']),y(r['total'])
+            if points:points.extend((a,points[-1]))
+            points.extend((a,b))
+            coords.append((a,b))
+        if len(points)>2:graph.create_line(*points,fill=ui.gold,width=2)
+        graph.create_oval(a-3,b-3,a+3,b+3,fill=ui.gold,outline='')
+        graph.create_text(left,10,text='Net worth (div)',fill=ui.gold,anchor='w',font=('Segoe UI Semibold',9))
         if len(data)==1:
             graph.create_text(width/2,base+14,text='First snapshot saved. The graph grows as your stash or prices change.',fill=ui.dim)
         else:
@@ -152,9 +142,8 @@ def wealth_view(w,head,ui,store,state):
         for i in reversed(range(len(data))):
             r=data[i]
             diff=r['total']-data[i-1]['total'] if i else 0
-            values=(de(r['total'],2),('+' if diff>0 else '')+de(diff,3) if i else '—',de(r['liquid'],2),r['tabs'],r['stale'],r['unpriced'])
+            values=(de(r['total'],2),('+' if diff>0 else '')+de(diff,3) if i else '—',r['tabs'],r['stale'],r['unpriced'])
             table.insert('','end',iid=str(i),text='  '+stamp(r['at']),values=values,tags=('alt',) if i%2 else ())
-        liquid.config(text='Liquid now   ·   '+'    +    '.join(de(q,0)+' × '+n for n,q in state['units'].items())+'    =    '+de(state['liquid'],2)+' div')
         ref=state.get('reference')
         note.config(text='Stash only. Stale snapshots stay included.   '+('Unit prices compared with '+stamp(ref)+'.' if ref else 'Price changes appear after the next refresh.'))
         draw()
@@ -167,7 +156,7 @@ def wealth_view(w,head,ui,store,state):
     last=None
     def refresh():
         nonlocal last
-        token=(state['divines'],state['liquid'],state.get('price_time'),len(state['stale']),state['summary_count'],int(time.time()//60))
+        token=(state['divines'],state.get('price_time'),len(state['stale']),state['summary_count'],int(time.time()//60))
         if last!=token:
             last=token
             load()

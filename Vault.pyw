@@ -288,7 +288,7 @@ def run():
         hero.create_line(27,rule,ex+166,rule,fill='#61513b')
         txt(26,sy,state['stats'],('Segoe UI',10),'#bfcccf')
         count=len(state.get('stale',()))
-        link=txt(157,18 if small else 23,'Liquid   '+de(state.get('liquid',0),2)+' div',('Segoe UI Semibold',10),green)
+        link=txt(157,18 if small else 23,'View history  ›',('Segoe UI Semibold',10),green)
         hero.tag_bind(link,'<Button-1>',lambda e:show_chart('Net worth'))
         hero.tag_bind(link,'<Enter>',lambda e:hero.configure(cursor='hand2'))
         hero.tag_bind(link,'<Leave>',lambda e:hero.configure(cursor=''))
@@ -889,9 +889,33 @@ def run():
         state['combined']=True
         nav.selection_remove(*nav.selection())
         select()
-    all_button=tk.Button(sidehead,command=show_all,font=('Segoe UI Semibold',11),cursor='hand2',
-        bd=0,relief='flat',pady=7,activebackground='#34534e',activeforeground=gold,disabledforeground=dim)
+    all_button=tk.Canvas(sidehead,height=42,width=1,highlightthickness=0,bd=0,bg=panel)
     all_button.pack(fill='x')
+    def paint_all(event=None):
+        row=all_button
+        row.delete('all')
+        width=row.winfo_width()
+        count=len(state['tabs'])
+        active=count and state.get('combined')
+        focused=row.focus_get()==row
+        hover=count and (focused or row.winfo_containing(*row.winfo_pointerxy())==row)
+        row.configure(cursor='hand2' if count else '',takefocus=int(bool(count)),
+                      bg='#243339' if hover else '#1c292f' if active else panel)
+        if active:row.create_rectangle(0,5,3,37,fill=gold,outline='')
+        if focused:row.create_rectangle(0,0,width-1,41,outline=gold)
+        ink=gold if active else dim
+        row.create_polygon(13,17,21,13,29,17,21,21,fill='',outline=ink)
+        for y in (21,25):row.create_line(13,y,21,y+4,29,y,fill=ink)
+        label_id=row.create_text(39,21,anchor='w',text='All tabs',fill=fg if count else dim,font=('Segoe UI Semibold',10))
+        end=row.bbox(label_id)[2]+8
+        value_id=row.create_text(width-10,21,anchor='e',text=de(state['divines'],2)+' div' if count else '—',
+                                 fill=gold if count else dim,font=('Segoe UI Semibold',10))
+        if row.bbox(value_id)[0]>end+29:
+            row.create_text(end,21,anchor='w',text=str(count),fill=dim,font=('Segoe UI',9))
+    for event in ('<Configure>','<Enter>','<Leave>','<FocusIn>','<FocusOut>'):
+        all_button.bind(event,paint_all)
+    for event in ('<Button-1>','<Return>','<space>'):
+        all_button.bind(event,lambda e:show_all())
     nav=tree(sidebar,[('Tab',180),('Div',78)])
     nav.tag_configure('stale',foreground='#ffb277')
     line=frame(right,panel,fill='x',padx=12,pady=10)
@@ -950,7 +974,7 @@ def run():
         else:return
         combined=k is None
         items=state['items']
-        all_button.config(bg='#224341' if combined else '#233038',fg=gold if combined else fg)
+        paint_all()
         for button in (rename_button,forget_button):
             button.config(state='disabled' if combined else 'normal')
         if combined and state['sort']=='Match':state['sort']='Total div';state['reverse']=True
@@ -1008,14 +1032,13 @@ def run():
         state['worth_check']=time.monotonic()+60
         state['stale']=wealth.stale_tabs(tabs,now)
         state['summary_count']=len(tabs)
-        state['units'],state['liquid']=wealth.balances(allrows,items)
         quote_key=(state['league'],state.get('price_time'))
         try:
             if state.get('quote_key')!=quote_key:
                 state['reference'],state['price_changes']=portfolio.quotes(*quote_key,items)
                 state['quote_key']=quote_key
             if items:
-                portfolio.record(state['league'],now,v,state['liquid'],len(tabs),len(state['stale']),len(allrows)-priced)
+                portfolio.record(state['league'],now,v,len(tabs),len(state['stale']),len(allrows)-priced)
         except sqlite3.Error:
             state.update(reference=None,price_changes={},quote_key=None)
             status.config(text='Could not save net worth history.')
@@ -1038,7 +1061,7 @@ def run():
             if nav.exists(k):nav.item(k,**opts)
             else:nav.insert('','end',iid=k,**opts)
         state['summary']=summarize(tabs) if tabs else None
-        all_button.configure(text=f'All tabs ({len(tabs)})    ·    {de(v,2)} div',state='normal' if tabs else 'disabled')
+        paint_all()
         clearbtn.configure(state='normal' if tabs else 'disabled')
         if tabs and state.get('combined'):
             show_all()
@@ -1049,7 +1072,7 @@ def run():
             nav.see(state['active'])
         else:
             state.update(combined=False,table_key=None)
-            all_button.configure(bg='#233038',fg=fg)
+            paint_all()
             for button in (rename_button,forget_button):button.config(state='disabled')
             inspect.config(state='disabled');title.config(text='Stash overview',fg=fg);info.config(fg=dim)
             info.config(text='Vault only values recognized stacks. Equipment is excluded.')

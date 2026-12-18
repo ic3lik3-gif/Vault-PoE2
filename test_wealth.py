@@ -1,6 +1,6 @@
 import unittest
 from history import History
-from wealth import Wealth,DAY,balances,stale_tabs,delta_text
+from wealth import Wealth,DAY,stale_tabs,delta_text
 
 class WealthTests(unittest.TestCase):
     def setUp(self):
@@ -8,11 +8,12 @@ class WealthTests(unittest.TestCase):
         self.addCleanup(self.h.db.close)
         self.w=Wealth(self.h.db)
 
-    def test_liquid(self):
-        rows=[('Divine Orb',2),('Exalted Orb',20),('Chaos Orb',5),('Divine Orb',3),('Omen of Light',2)]
-        counts,v=balances(rows,{'Divine Orb':[1],'Chaos Orb':[.1],'Exalted Orb':[.01],'Omen of Light':[7]})
-        self.assertEqual(counts['Divine Orb'],5)
-        self.assertAlmostEqual(v,5.7)
+    def test_previous_schema(self):
+        db=self.h.db
+        db.execute('ALTER TABLE wealth ADD COLUMN liquid REAL')
+        db.execute("INSERT INTO wealth (league,at,total,liquid) VALUES ('L',1,20,5)")
+        self.w.record('L',2,21,2,0,0)
+        self.assertEqual([r['total'] for r in self.w.samples('L')],[20,21])
 
     def test_stale_boundary_and_rescan(self):
         tabs={'a':{'when':10},'b':{'when':11}}
@@ -30,11 +31,11 @@ class WealthTests(unittest.TestCase):
         self.assertEqual(delta_text(-2.2),'↓ 2,20%')
 
     def test_history(self):
-        self.w.record('L',10,0,0,0,0,0)
+        self.w.record('L',10,0,0,0,0)
         self.assertFalse(self.w.samples('L'))
-        for t in (11,12,3611):self.w.record('L',t,3,1,1,0,0)
-        self.w.record('L',3612,4,1,1,0,0)
-        self.w.record('L',3613,4,1,1,1,0)
+        for t in (11,12,3611):self.w.record('L',t,3,1,0,0)
+        self.w.record('L',3612,4,1,0,0)
+        self.w.record('L',3613,4,1,1,0)
         self.h.clear_all()
         self.assertEqual([r['at'] for r in self.w.samples('L')],[11,3611,3612,3613])
         self.assertEqual(len(self.w.samples('L',3612)),2)
