@@ -235,13 +235,6 @@ def run():
     hero.pack(fill='x',padx=20)
     art=Image.open(here/'vault-art.png').convert('RGB')
     state.update(amount='0,00',divines=0,stats='',images={},sort='Total div',reverse=True)
-    worth_box=tk.Frame(hero,bg='#101b20',padx=13,pady=8,highlightthickness=1,highlightbackground='#3b4a47')
-    worth_button=tk.Button(worth_box,text='Net worth history   ↗',font=('Segoe UI Semibold',11),fg=gold,bg='#101b20',
-        activeforeground=fg,activebackground='#23343a',bd=0,relief='flat',cursor='hand2',
-        command=lambda:wealth.open_wealth(insights,portfolio,state))
-    worth_button.pack(fill='x')
-    liquid_label=label(worth_box,'',green,10,'Segoe UI Semibold',fill='x',pady=(4,0))
-    stale_label=label(worth_box,'',dim,9,fill='x',pady=(2,0))
     exchange_buttons={}
     def set_currency(name):
         prefs['exchange']=name
@@ -295,9 +288,12 @@ def run():
         hero.create_line(27,rule,ex+166,rule,fill='#61513b')
         txt(26,sy,state['stats'],('Segoe UI',10),'#bfcccf')
         count=len(state.get('stale',()))
-        liquid_label.config(text='Liquid    '+de(state.get('liquid',0),2)+' div')
-        stale_label.config(text=(f'{count} stale   ·   Over 24h old' if count else 'All tabs under 24h' if state.get('summary_count') else 'No tabs scanned'),fg='#ffb277' if count else dim)
-        hero.create_window(w-18,h//2,window=worth_box,anchor='e')
+        link=txt(157,18 if small else 23,'Liquid   '+de(state.get('liquid',0),2)+' div',('Segoe UI Semibold',10),green)
+        hero.tag_bind(link,'<Button-1>',lambda e:show_chart('Net worth'))
+        hero.tag_bind(link,'<Enter>',lambda e:hero.configure(cursor='hand2'))
+        hero.tag_bind(link,'<Leave>',lambda e:hero.configure(cursor=''))
+        if count:
+            txt(320,18 if small else 23,f'{count} stale  ·  24h+',('Segoe UI Semibold',10),'#ffb277')
     def resize_art(event):
         if state.get('resize_job'):app.after_cancel(state['resize_job'])
         state['resize_job']=app.after(70,draw)
@@ -523,7 +519,7 @@ def run():
         trend.delete('all')
         if w<70 or h<20:return
         if session.first_seen is None:return
-        trend.create_text(w-4,h/2,text='Chart ↗',fill=dim,font=('Segoe UI Semibold',10),anchor='e')
+        trend.create_text(w-4,h/2,text='Chart ›',fill=dim,font=('Segoe UI Semibold',10),anchor='e')
         w-=68
         if w<65 or session_total()<=0:return
         # Keep the last earnings sample for each screen column.
@@ -538,21 +534,8 @@ def run():
         trend.create_line(4,h-5,w-5,h-5,fill='#284740')
         trend.create_line(*path,fill='#5bc9b2',width=1.5)
         trend.create_oval(w-8,3,w-2,9,fill=green,outline='')
-    charts={}
     def open_chart(uid=None):
-        uid=uid or session.uid
-        if uid==session.uid:
-            if session.first_seen is None:
-                status.config(text='Start a session or open a saved chart in History.')
-                return
-            if not archive():return
-        if uid in charts and charts[uid].window.winfo_exists():
-            charts[uid].window.deiconify()
-            charts[uid].window.lift()
-            return
-        view=Timeline(app,history,session,uid,(frame,label,btn,tree),(bg,panel,fg,dim,gold,green))
-        charts[uid]=view
-        view.window.bind('<Destroy>',lambda e:charts.pop(uid,None) if e.widget==view.window else None)
+        show_chart('Earnings',uid or session.uid)
     trend.bind('<Configure>',draw_trend)
     for control in (rate,trend):
         control.configure(cursor='hand2')
@@ -618,7 +601,7 @@ def run():
         t.configure(yscrollcommand=scrollrange);t.pack(fill='both',expand=True)
         t.tag_configure('alt',background='#162128')
         return t
-    pages_ui={'Stash':stash,'Inventory':tk.Frame(body,bg=panel),'Changes':tk.Frame(body,bg=panel),'Maps':tk.Frame(body,bg=panel),'History':tk.Frame(body,bg=bg)}
+    pages_ui={'Stash':stash,'Inventory':tk.Frame(body,bg=panel),'Changes':tk.Frame(body,bg=panel),'Maps':tk.Frame(body,bg=panel),'History':tk.Frame(body,bg=bg),'Charts':tk.Frame(body,bg=bg)}
     tabbuttons={}
     state['page']='Stash'
     def switch(name):
@@ -627,7 +610,7 @@ def run():
             button.configure(bg=bg,fg=gold if key==name else dim)
             if key==name:button.accent.place(relx=0,rely=1,anchor='sw',relwidth=1,height=2)
             else:button.accent.place_forget()
-        if name in ('History','Maps'):
+        if name in ('History','Maps','Charts'):
             hero.pack_forget()
             archive()
         elif not hero.winfo_manager():hero.pack(fill='x',padx=20,before=meter)
@@ -635,12 +618,77 @@ def run():
         pages_ui[name].pack(fill='both',expand=True)
         populate(True)
     for name in pages_ui:
-        b=tk.Button(bar,text=name,font=('Segoe UI Semibold',11),bd=0,relief='flat',cursor='hand2',padx=13,pady=8,activebackground='#334650',activeforeground=gold,command=lambda n=name:switch(n))
+        b=tk.Button(bar,text=name,font=('Segoe UI Semibold',11),bd=0,relief='flat',cursor='hand2',padx=10,pady=8,activebackground='#334650',activeforeground=gold,command=lambda n=name:switch(n))
         b.pack(side='left',padx=2)
         b.accent=tk.Frame(b,bg=gold)
         b.bind('<Enter>',lambda e,n=name,w=b:w.config(bg='#1e2b30') if state['page']!=n else None)
         b.bind('<Leave>',lambda e,n=name,w=b:w.config(bg=bg) if state['page']!=n else None)
         tabbuttons[name]=b
+    chart_page=pages_ui['Charts']
+    chart_header=frame(chart_page,fill='x',pady=(0,9))
+    chart_switch=frame(chart_header,side='left',padx=(0,12))
+    chart_tools=frame(chart_header,side='right',fill='x',expand=True)
+    chart_content=frame(chart_page,fill='both',expand=True)
+    earnings_period=tk.StringVar(value='Hourly')
+    chart_mode='Net worth'
+    chart_uid=None
+    chart_buttons={}
+    chart_key=None
+    chart_refresh=None
+    chart_runs=()
+    chart_picker=ttk.Combobox(chart_header,state='readonly',width=36,font=('Segoe UI',10))
+    def show_chart(mode,uid=None):
+        nonlocal chart_mode,chart_uid
+        chart_mode=mode
+        if uid:chart_uid=uid
+        switch('Charts')
+    def choose_run(*_):
+        nonlocal chart_uid
+        index=chart_picker.current()
+        if 0<=index<len(chart_runs):
+            chart_uid=chart_runs[index]
+            refresh_chart()
+    chart_picker.bind('<<ComboboxSelected>>',choose_run)
+    for mode in ('Net worth','Earnings'):
+        button=tk.Button(chart_switch,text=mode,command=lambda m=mode:show_chart(m),
+            font=('Segoe UI Semibold',11),cursor='hand2',bd=0,padx=16,pady=7,relief='flat',
+            activebackground='#34444b',activeforeground=gold)
+        button.pack(side='left',padx=(0,1))
+        chart_buttons[mode]=button
+    def refresh_chart():
+        nonlocal chart_key,chart_uid,chart_refresh,chart_runs
+        league=state['league']
+        if chart_mode=='Earnings':
+            token=(league,history.revision,session.uid)
+            if state.get('picker_token')!=token:
+                state['picker_token']=token
+                runs=history.list(league)
+                chart_runs=tuple(r['id'] for r in runs)
+                names=[('Live   ·   ' if r['id']==session.uid else '')+datetime.fromtimestamp(r['started']).strftime('%d %b %Y  %H:%M:%S')+
+                    ('   ·   '+r['label'][:20] if r['label'] else '') for r in runs]
+                chart_picker.configure(values=names)
+            if chart_uid not in chart_runs:chart_uid=next(iter(chart_runs),None)
+            if chart_uid and chart_picker.current()!=chart_runs.index(chart_uid):
+                chart_picker.current(chart_runs.index(chart_uid))
+        key=(league,chart_mode,chart_uid if chart_mode=='Earnings' else None)
+        if key!=chart_key:
+            chart_key=key
+            chart_refresh=None
+            for box in (chart_content,chart_tools):
+                for child in box.winfo_children():child.destroy()
+            for mode,b in chart_buttons.items():
+                b.configure(bg='#25423f' if mode==chart_mode else panel,fg=gold if mode==chart_mode else dim)
+            chart_picker.pack_forget()
+            if chart_mode=='Net worth':
+                chart_refresh=wealth.wealth_view(chart_content,chart_tools,insights,portfolio,state)
+            elif chart_uid:
+                chart_picker.pack(side='left',before=chart_tools,padx=6)
+                view=Timeline(chart_content,chart_tools,history,session,chart_uid,(frame,label,btn,tree),(bg,panel,fg,dim,gold,green),earnings_period)
+                chart_refresh=view.refresh
+            else:
+                label(chart_content,'Start a session to see earnings here.',dim,13,pady=48)
+        if chart_refresh:chart_refresh()
+
     bag=pages_ui['Inventory']
     changes=pages_ui['Changes']
     bagbar=frame(bag,panel,fill='x',padx=14,pady=11)
@@ -745,6 +793,7 @@ def run():
     def populate(force=False):
         page=state['page']
         if page=='Stash':return
+        if page=='Charts':return refresh_chart()
         if page=='Maps':return map_view(force)
         if page=='History':
             history_view.refresh(force)

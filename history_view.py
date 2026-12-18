@@ -156,7 +156,7 @@ class HistoryView:
         y=points[-1]
         c.create_oval(w-4,y-4,w+4,y+4,fill=self.green,outline='')
         c.create_text(7,5,text='CUMULATIVE LOOT    /    DIV',fill=self.dim,font=('Segoe UI Semibold',8),anchor='w')
-        c.create_text(w,5,text='Open chart ↗',fill=self.gold,font=('Segoe UI Semibold',9),anchor='e')
+        c.create_text(w,5,text='View in Charts ›',fill=self.gold,font=('Segoe UI Semibold',9),anchor='e')
         for f in (0,.5,1):
             c.create_text(6+(w-6)*f,bottom+12,anchor={0:'w',.5:'center',1:'e'}[f],text=clock(r['seconds']*f),fill=self.dim,font=('Segoe UI',9))
 

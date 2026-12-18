@@ -65,22 +65,20 @@ class Wealth:
 def stale_count(n):
     return f"{n} stale tab" if n==1 else f"{n} stale tabs"
 
-def open_wealth(ui,store,state):
+def wealth_view(w,head,ui,store,state):
     league=state['league']
-    w=ui.window('Net worth history',920,610)
-    head=ui.frame(w,fill='x',padx=20,pady=(0,8))
-    period=tk.StringVar(value='7 days')
+    period=tk.StringVar(value=state.get('wealth_period','7 days'))
     ranges={'24 hours':1,'7 days':7,'30 days':30,'All time':0}
     combo=ttk.Combobox(head,values=list(ranges),textvariable=period,state='readonly',width=13)
     combo.pack(side='right')
-    summary=ui.label(head,'',ui.fg,11,'Segoe UI Semibold',side='left')
-    graph=tk.Canvas(w,bg=ui.panel,height=190,highlightthickness=0,cursor='crosshair')
-    graph.pack(fill='both',expand=True,padx=20)
-    detail=ui.label(w,'',ui.dim,10,fill='x',padx=20,pady=8)
-    foot=ui.frame(w,side='bottom',fill='x',padx=20,pady=(8,12))
+    summary=ui.label(w,'',ui.gold,11,'Segoe UI Semibold',fill='x',padx=4,pady=(0,8))
+    graph=tk.Canvas(w,bg=ui.panel,height=153,highlightthickness=0,cursor='crosshair')
+    graph.pack(fill='both',expand=True)
+    detail=ui.label(w,'',ui.dim,10,fill='x',padx=8,pady=7)
+    foot=ui.frame(w,side='bottom',fill='x',padx=4,pady=(6,0))
     liquid=ui.label(foot,'',ui.green,10,fill='x')
     note=ui.label(foot,'',ui.dim,10,fill='x',pady=(4,0))
-    table=ui.tree(ui.frame(w,ui.panel,fill='both',expand=True,padx=20),
+    table=ui.tree(ui.frame(w,ui.panel,fill='both',expand=True),
         [('Recorded',195),('Worth (div)',120),('Change',115),('Liquid div',112),('Tabs',80),('Stale',84),('Unpriced',102)])
     data=[]
     coords=[]
@@ -140,6 +138,7 @@ def open_wealth(ui,store,state):
                 graph.create_text(x(t),base+14,text=datetime.fromtimestamp(t).strftime(fmt),fill=ui.dim,anchor='e' if i==4 else 'w' if not i else 'center',font=('Segoe UI',9))
         selected()
     def load(*_):
+        state['wealth_period']=period.get()
         days=ranges[period.get()]
         data[:]=store.samples(league,time.time()-days*DAY if days else 0)
         table.delete(*table.get_children())
@@ -165,13 +164,11 @@ def open_wealth(ui,store,state):
     graph.bind('<Leave>',selected)
     table.bind('<<TreeviewSelect>>',selected)
     combo.bind('<<ComboboxSelected>>',load)
-    last=[(state['divines'],state['liquid'],state.get('price_time'),len(state['stale']),state['summary_count'])]
+    last=None
     def refresh():
-        token=(state['divines'],state['liquid'],state.get('price_time'),len(state['stale']),state['summary_count'])
-        if token!=last[0]:
-            last[0]=token
+        nonlocal last
+        token=(state['divines'],state['liquid'],state.get('price_time'),len(state['stale']),state['summary_count'],int(time.time()//60))
+        if last!=token:
+            last=token
             load()
-        w.after(2000,refresh)
-    load()
-    w.after(2000,refresh)
-    return w
+    return refresh

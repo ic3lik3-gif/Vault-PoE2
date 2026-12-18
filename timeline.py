@@ -1,12 +1,10 @@
 """Session earnings in active time, using the last observed balance at each boundary."""
 from bisect import bisect_right
-from datetime import datetime
 import math
 import tkinter as tk
 from tkinter import ttk
 from history import clock
 from session import de
-from shortcuts import dark_caption
 
 STEPS={'Hourly':3600,'30 minutes':1800,'15 minutes':900,'5 minutes':300,'Every change':0}
 
@@ -45,29 +43,22 @@ class Series:
             start,balance=end,value
 
 class Timeline:
-    def __init__(self,parent,db,session,uid,widgets,colors):
+    def __init__(self,w,top,db,session,uid,widgets,colors,period):
         frame,label,btn,tree=widgets
         self.bg,self.panel,self.fg,self.dim,self.gold,self.green=colors
         self.db,self.session,self.uid=db,session,uid
         self.series=None
         self.mark=self.drag=self.cursor=None
         self.token=None
-        w=self.window=tk.Toplevel(parent,bg=self.bg)
-        w.title('Vault  ·  Earnings')
-        w.geometry(f"960x{min(720,w.winfo_screenheight()-90)}")
-        w.minsize(800,540)
-        w.bind('<Escape>',lambda e:w.destroy())
-        top=frame(w,fill='x',padx=20,pady=(15,5))
-        self.title=label(top,'',self.fg,15,'Segoe UI Semibold',side='left')
-        self.period=tk.StringVar(value='Hourly')
+        self.period=period
         self.combo=ttk.Combobox(top,textvariable=self.period,values=list(STEPS),state='readonly',width=15)
         self.combo.pack(side='right')
         self.combo.bind('<<ComboboxSelected>>',self.change_period)
         label(top,'Breakdown',self.dim,10,side='right',padx=12)
-        self.summary=label(w,'',self.gold,11,'Segoe UI Semibold',fill='x',padx=20,pady=(0,12))
-        panel=frame(w,self.panel,fill='both',expand=True,padx=20)
+        self.summary=label(w,'',self.gold,11,'Segoe UI Semibold',fill='x',padx=4,pady=(0,8))
+        panel=frame(w,self.panel,fill='both',expand=True)
         self.readout=label(panel,'',self.fg,11,'Segoe UI Semibold',fill='x',padx=15,pady=(10,0))
-        c=self.chart=tk.Canvas(panel,bg=self.panel,height=165,highlightthickness=0,cursor='crosshair')
+        c=self.chart=tk.Canvas(panel,bg=self.panel,height=125,highlightthickness=0,cursor='crosshair')
         c.pack(fill='both',expand=True,padx=8,pady=(0,6))
         c.bind('<Configure>',self.plot)
         c.bind('<Motion>',self.hover)
@@ -76,13 +67,12 @@ class Timeline:
         c.bind('<B1-Motion>',self.move)
         c.bind('<ButtonRelease-1>',self.release)
         c.bind('<Button-3>',self.clear)
-        line=frame(w,fill='x',padx=18,pady=6)
+        line=frame(w,fill='x',padx=0,pady=5)
         btn(line,'Reset selection',self.clear)
         label(line,'Drag to measure a range or select a row below. Times exclude pauses.',self.dim,10,side='left',padx=4)
-        listing=frame(w,self.panel,fill='both',expand=True,padx=20,pady=(0,16))
+        listing=frame(w,self.panel,fill='both',expand=True)
         self.table=tree(listing,[('Elapsed time',210),('Start div',125),('Gained div',135),('Total div',135),('Div/h',115)])
         self.table.bind('<<TreeviewSelect>>',self.pick)
-        dark_caption(w)
         self.refresh()
 
     def refresh(self):
@@ -92,23 +82,18 @@ class Timeline:
         if changed:
             row=self.db.db.execute('SELECT * FROM runs WHERE id=?',(self.uid,)).fetchone()
             if not row:
-                self.window.destroy()
                 return
             self.token=token
             self.curve=self.db.detail(self.uid)[1]
             self.seconds=row['seconds']
-            stamp=datetime.fromtimestamp(row['started']).strftime('%d %b %Y   %H:%M')
-            self.title.config(text=(row['label'] or 'Session earnings')[:28]+'    ·    '+stamp)
             self.league=row['league']
         elif not live or self.session.started is None:
-            self.window.after(1000,self.refresh)
             return
         self.series=Series(self.curve,self.session.seconds() if live else self.seconds)
         s=self.series
         self.summary.config(text=f'{amount(s.total)} div     ·     {clock(s.end)} active     ·     {de(s.total*3600/max(s.end,1),2)} div/h     ·     {self.league}')
         if changed or STEPS[self.period.get()]:self.fill()
         self.plot()
-        self.window.after(1000,self.refresh)
 
     def change_period(self,*_):
         self.clear()
