@@ -195,11 +195,17 @@ class BagReads:
         self.sent=after
         return out
 
-def numbers(im,top,bag=False):
+def numbers(im,top,bag=False,quad=False):
     bw=(im.min(2)>155).astype('uint8')
     _,labels,stats,_=cv.connectedComponentsWithStats(bw)
     found=[]
     for j,(x,y,w,h,area) in enumerate(stats):
+        if quad:
+            if not (top<y<top+845 and 29<x<855 and 3<=w<=9 and 9<=h<=11 and 13<=area<=62):continue
+            b=(labels[y:y+h,x:x+w]==j).astype('uint8')
+            score,k=min((np.mean(b!=cv.resize(g,(int(w),int(h)),interpolation=cv.INTER_AREA))+.035*abs(w-g.shape[1]*.75),k) for k,g in enumerate(glyphs))
+            if score<.21:found.append((int(x),int(y),int(w),k))
+            continue
         if not (top<y<top+845 and (4 if bag else 29)<x<855 and 3<=w<=12 and 12<=h<=16 and 20<=area<=95):continue
         b=(labels[y:y+h,x:x+w]==j).astype('uint8')
         score,k=min((np.mean(cv.resize(b,g.shape[::-1],interpolation=0)!=g)+.04*abs(g.shape[1]-w)+.04*abs(g.shape[0]-h),k) for k,g in enumerate(glyphs))
@@ -268,11 +274,17 @@ class Scanner:
     if not self.names or (page=='Rune/3' and not self.idols.any()):return []
     result=[]
     candidates=glyphread(im,top) if scaled else numbers(im,top,bag)
-    for x,y,q in candidates:
+    # Quad stash labels are smaller and inset differently from ordinary stacks.
+    small=[] if bag or page else numbers(im,top,quad=True)
+    for index,(x,y,q) in enumerate(candidates+small):
+        quad=index>=len(candidates)
         if not bag and x<=29:continue
         if bag and (abs((x-12)/70.34-round((x-12)/70.34))>.075 or abs((y-17)/70.34-round((y-17)/70.34))>.075):continue
         opts=[]
-        for s in (70,63,34):
+        if quad:
+            if any(abs(x-r[2])<20 and abs(y-r[3])<14 for r in result):continue
+            opts=[(35,x+dx,y+dy) for dx in (-9,-8,-7) for dy in (-7,-6,-5)]
+        for s in (() if quad else (70,63,34)):
             x0=x-round(.12*s);y0=y-round(.12*s)
             for dx in (-2,1):
                 for dy in (-2,1):
@@ -298,6 +310,7 @@ class Scanner:
                         bars=1+(x-58)//81
                     name=({2:'Greater ',3:'Perfect '}.get(bars,''))+base
                     break
+        if quad and (name=='Unknown' or confidence<.82):continue
         if scaled and name=='Unknown' and confidence<.74:continue
         result.append((name,q,x,y,round(confidence,3),s))
     return result if bag else align(result,top)
@@ -355,23 +368,25 @@ def upgrade(tabs):
 def usable(rows):
     return any(r[0] and r[0]!='Unknown' and r[1]>0 for r in rows)
 
-def recover_idols(tabs,scanner):
+def recover_unknowns(tabs,scanner):
     # Reclassify unresolved items only, keeping the original quantities and scan time.
-    if not scanner or not any(v[2]=='Idols' for v in scanner.items.values()):return False
+    if not scanner:return False
     changed=False
     for key,t in tabs.items():
-        if t.get('page')!='Rune/3' or not any(r[0]=='Unknown' for r in t['rows']):continue
+        page=t.get('page','')
+        if page not in ('','Rune/3') or not any(r[0]=='Unknown' for r in t['rows']):continue
         path=root/(key+'.png')
         if not path.is_file():continue
         part=cv.imread(str(path))
-        if part is None or part.shape[:2]!=(846,846) or page_id(part)!='Rune/3':continue
+        if part is None or part.shape[:2]!=(846,846) or page_id(part)!=page:continue
         y=t.get('top',165)
         im=cv.copyMakeBorder(part,y,0,20,90,cv.BORDER_CONSTANT)
-        matches={(r[2],r[3]):r for r in scanner.scan(im,y,'Rune/3')}
+        matches={(r[2],r[3]):r for r in scanner.scan(im,y,page)}
         for index,row in enumerate(t['rows']):
             if row[0]!='Unknown' or row[4]<0:continue
             hit=matches.get((row[2],row[3]))
             if hit and hit[0]!='Unknown' and hit[1]==row[1]:
+                if not page and (hit[4]<.87 or scanner.items.get(hit[0],[None,None,None])[2] not in ('Verisium','Forgemarks')):continue
                 t['rows'][index]=list(hit)
                 changed=True
     return changed

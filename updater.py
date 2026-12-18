@@ -1,37 +1,22 @@
-"""On-demand, stable GitHub release updates. Credentials stay in memory."""
-import hashlib, os, re, subprocess, tempfile, shutil
+"""On-demand, stable GitHub release updates. Public downloads require no credentials."""
+import hashlib, os, re, subprocess, tempfile
 from pathlib import Path
 import requests
 
-VERSION = '1.7.1'
+VERSION = '1.7.2'
 REPO = 'ic3lik3-gif/Vault-PoE2'
 API = 'https://api.github.com/repos/' + REPO + '/releases'
 RELEASES = 'https://github.com/' + REPO + '/releases/latest'
 
 def session():
-    cli = shutil.which('gh.exe')
-    git = shutil.which('git.exe')
-    token = ''
-    env = dict(os.environ, GIT_TERMINAL_PROMPT='0', GCM_INTERACTIVE='never')
-    for exe, args, data in [(cli, ['auth','token','--hostname','github.com'], ''),
-                            (git,['credential','fill'],'protocol=https\nhost=github.com\n\n')]:
-        if not exe: continue
-        try:
-            r = subprocess.run([exe,*args],input=data,capture_output=True,text=True,
-                creationflags=subprocess.CREATE_NO_WINDOW,env=env,cwd=os.environ['LOCALAPPDATA'],timeout=20)
-            if r.returncode: continue
-            token = r.stdout.strip() if exe==cli else next((line[9:] for line in r.stdout.splitlines() if line.startswith('password=')),'')
-            if token:break
-        except (OSError,subprocess.TimeoutExpired):continue
-    if not token:raise RuntimeError('Sign in with GitHub CLI or Git Credential Manager to access private releases.')
     client=requests.Session()
-    client.headers.update({'Authorization':'Bearer '+token,'Accept':'application/vnd.github+json'})
+    client.headers.update({'Accept':'application/vnd.github+json'})
     return client
 
 def latest():
     with session() as client:
         r=client.get(API+'/latest',timeout=20,allow_redirects=False)
-        if r.status_code!=200:raise RuntimeError('Could not access private releases. Check GitHub access (HTTP %d).'%r.status_code)
+        if r.status_code!=200:raise RuntimeError('Could not access GitHub releases (HTTP %d).'%r.status_code)
         info=r.json()
     tag=info['tag_name']
     if not re.fullmatch(r'v\d+\.\d+\.\d+',tag) or info['draft'] or info['prerelease']:

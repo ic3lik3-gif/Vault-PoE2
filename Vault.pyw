@@ -221,11 +221,11 @@ def run():
         data=read(cache(name))
         state['price_time']=data.get('when')
         if data:state['scanner']=Scanner(data['items'])
-        if recover_idols(state['tabs'],state['scanner']):persist()
+        if recover_unknowns(state['tabs'],state['scanner']):persist()
         render()
         populate(True)
         status.config(text='Watching PoE 2  •  '+name)
-        if time.time()-data.get('when',0)>1800 or not any(v[2]=='Idols' for v in data.get('items',{}).values()):refresh()
+        if time.time()-data.get('when',0)>1800 or not {'Idols','Verisium','Forgemarks'}.issubset(v[2] for v in data.get('items',{}).values()):refresh()
 
     btn(head,'Open',openleague)
     combo=ttk.Combobox(head,textvariable=league,values=[default,'Standard'],width=24,font=('Segoe UI',10))
@@ -1146,7 +1146,7 @@ def run():
                 elif kind=='prices':
                     state['scanner']=data
                     state['price_time']=read(cache(state['league'])).get('when')
-                    if recover_idols(state['tabs'],data):persist()
+                    if recover_unknowns(state['tabs'],data):persist()
                     render();status.config(text='Exchange prices updated')
                 elif kind=='error':status.config(text=data)
         except Exception as e:status.config(text=str(e))
